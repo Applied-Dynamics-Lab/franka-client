@@ -1192,6 +1192,74 @@ class Robot:
         if blocking:
             self.wait_until_ready()
 
+    def record(
+        self,
+        name: str | None = None,
+        output_dir: str = "data/runs",
+        rate_hz: float | None = 100.0,
+        notes: str = "",
+        metadata: dict | None = None,
+        robot_state: bool = False,
+        topics: Sequence | None = None,
+        save: bool = True,
+    ):
+        """Record the robot's state to an MCAP run, as a context manager.
+
+            with robot.record("pick", notes="no payload") as run:
+                robot.move_to(position=[0.4, 0.0, 0.3])
+                run.log("event", {"phase": 1})
+            print(run.run_dir)
+
+        Streams recorded by default: ``joint_states`` (position, velocity, effort),
+        ``ee_pose`` (measured end-effector pose), ``ee_wrench`` (external wrench, base frame) and
+        ``target_pose`` (the pose target this client sends). See `arm_client.recording`.
+
+        Args:
+            name: run directory name; default ``run_<date>_<time>``. Never overwrites a run.
+            output_dir: where run directories are written.
+            rate_hz: at most this many samples per second per stream; None keeps all.
+            notes: free text stored with the run.
+            metadata: more values for ``metadata.json`` (the experiment's parameters).
+            robot_state: also record the full ``FrankaRobotState`` (``robot_state``).
+            topics: record these `RecordedTopic`s instead of the defaults.
+            save: False keeps the samples in memory only (``run.to_dataframes()``).
+
+        Returns:
+            A `Recording`; it starts when the ``with`` block is entered (or on ``start()``).
+        """
+        from arm_client.recording import RecordedTopic, Recording
+
+        if topics is None:
+            topics = [
+                RecordedTopic(self.config.current_joint_topic, JointState, "joint_states"),
+                RecordedTopic(self.config.current_pose_topic, PoseStamped, "ee_pose"),
+                RecordedTopic(self.config.current_wrench_topic, WrenchStamped, "ee_wrench"),
+                RecordedTopic(self.config.target_pose_topic, PoseStamped, "target_pose"),
+            ]
+            if robot_state:
+                topics.append(RecordedTopic(self.config.franka_robot_state_topic, FrankaRobotState, "robot_state"))
+        context = {
+            "joint_names": list(self.config.joint_names),
+            "base_frame": self.config.base_frame,
+            "namespace": self.node.get_namespace(),
+        }
+        try:
+            context["active_controller"] = self.controller_switcher_client.get_active_controller()
+        except Exception:  # noqa: BLE001 - the controller manager is not required to record
+            context["active_controller"] = None
+        if self._q_current is not None:
+            context["q0"] = self._q_current.tolist()
+        return Recording(
+            self.node,
+            topics,
+            name=name,
+            output_dir=output_dir,
+            rate_hz=rate_hz,
+            notes=notes,
+            metadata={"robot": context, **(metadata or {})},
+            save=save,
+        )
+
     def fk(self, q: List | NDArray | None = None) -> Pose:
         """Pose of the end effector (`config.ik_target_link_name`) at joint positions `q`.
 
