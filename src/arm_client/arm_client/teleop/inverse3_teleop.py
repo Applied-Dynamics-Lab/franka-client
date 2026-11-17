@@ -298,7 +298,7 @@ class Inverse3Device:
             initial_robot_position: The starting [x, y, z] of the robot end-effector.
             config: Inverse3 settings.
         """
-        print(f"Initializing Inverse3 device...")
+        print("Initializing Inverse3 device...")
 
         # --- Config
         self.config = config
@@ -353,7 +353,7 @@ class Inverse3Device:
         self.origin_position = self.config.i3_origin  # I3 Origin position in I3 base frame
 
         # Print config
-        print(f"I3 Config:")
+        print("I3 Config:")
         print(f"\t- Scale: {self.scale}")
         print(f"\t- Workspace Center: {self.origin_position}")
         print(f"\t- Enable Force Feedback: {self.enable_force_feedback}")
