@@ -111,6 +111,7 @@ class Robot:
     TRAJECTORY_WAIT_HZ = 100.0  # rate at which wait_for_trajectory_completion paces the caller's loop
     MOVE_TO_POSITION_TOLERANCE = 2e-3  # (m) move_to with fr3_pose_controller: reached when within
     MOVE_TO_ROTATION_TOLERANCE = 0.02  # (rad)
+    MOVE_TO_JOINTS_MIN_DURATION = 2.0  # (s) move_to_joints: shortest move when the duration is derived from the speed
 
     def __init__(
         self,
@@ -346,6 +347,21 @@ class Robot:
 
             self._pyroki_robot = pk.Robot.from_urdf(load_fr3_urdf())
         return self._pyroki_robot
+
+    @property
+    def kinematics(self):
+        """Lazy-loaded FR3 kinematics (`fk`, `ik`, joint limits) for the IK target link."""
+        if not hasattr(self, "_kinematics"):
+            from arm_client.planning.kinematics import FR3Kinematics
+
+            self._kinematics = FR3Kinematics(
+                joint_names=self.config.joint_names,
+                target_link_name=self.config.ik_target_link_name,
+                pos_weight=self.config.ik_position_weight,
+                ori_weight=self.config.ik_orientation_weight,
+                rest_weight=self.config.ik_similarity_weight,
+            )
+        return self._kinematics
 
     @property
     def nq(self) -> int:
@@ -1103,12 +1119,69 @@ class Robot:
 
     # ---- Joint Level
     def home(self, home_config: list[float] | None = None, blocking: bool = True, time_to_home: float | None = None):
-        """Home the robot."""
+        """Move the robot to its home joint positions (`config.home_config`).
+
+        Args:
+            home_config: other joint positions to go to [rad]. Default: `config.home_config`.
+            blocking: wait until the move ends.
+            time_to_home: duration of the move [s]. Default: `config.time_to_home`.
+        """
+        self.move_to_joints(
+            self.config.home_config if home_config is None else home_config,
+            duration=self.config.time_to_home if time_to_home is None else time_to_home,
+            blocking=blocking,
+            check_limits=False,  # as before: home() sends what it is given
+        )
+
+    def move_to_joints(
+        self,
+        q: List | NDArray,
+        duration: float | None = None,
+        max_joint_speed: float = 0.3,
+        blocking: bool = True,
+        check_limits: bool = True,
+    ) -> None:
+        """Move the arm to joint positions, through `joint_trajectory_controller`.
+
+        Switches to `joint_trajectory_controller` if it is not active. The move starts and ends
+        at rest.
+
+        Args:
+            q: target joint positions [rad], one per joint of `config.joint_names`.
+            duration: duration of the move [s]. Default: long enough that the joint that
+                travels the most averages `max_joint_speed`, and at least
+                `MOVE_TO_JOINTS_MIN_DURATION`.
+            max_joint_speed: average speed of the joint that travels the most [rad/s], used
+                when `duration` is not given.
+            blocking: wait until the move ends.
+            check_limits: refuse a target outside the joint position limits.
+
+        Raises:
+            ValueError: `q` has the wrong size or is not finite, a joint is outside its limits,
+                or `duration` / `max_joint_speed` is not positive.
+        """
+        q = np.asarray(q, dtype=float)
+        if q.shape != (self.nq,):
+            raise ValueError(f"Expected {self.nq} joint positions, got an array of shape {q.shape}")
+        if not np.all(np.isfinite(q)):
+            raise ValueError(f"Joint positions must be finite, got {q}")
+        if check_limits:
+            violations = self.kinematics.limit_violations(q)
+            if violations:
+                raise ValueError("Target outside the joint limits: " + "; ".join(violations))
+        if duration is None:
+            if max_joint_speed <= 0:
+                raise ValueError(f"max_joint_speed must be > 0, got {max_joint_speed}")
+            travel = float(np.max(np.abs(q - self.q)))
+            duration = max(travel / max_joint_speed, self.MOVE_TO_JOINTS_MIN_DURATION)
+        elif duration <= 0:
+            raise ValueError(f"duration must be > 0, got {duration}")
+
         self.controller_switcher_client.switch_controller("joint_trajectory_controller")
         self.joint_trajectory_controller_client.send_joint_config(
             self.config.joint_names,
-            self.config.home_config if home_config is None else home_config,
-            self.config.time_to_home if time_to_home is None else time_to_home,
+            q.tolist(),
+            duration,
             blocking=blocking,
         )
 
@@ -1119,8 +1192,54 @@ class Robot:
         if blocking:
             self.wait_until_ready()
 
-        # if switch_to_default_controller:
-        #     self.controller_switcher_client.switch_controller(self.config.default_controller)
+    def fk(self, q: List | NDArray | None = None) -> Pose:
+        """Pose of the end effector (`config.ik_target_link_name`) at joint positions `q`.
+
+        Computed from the robot model: nothing moves. `end_effector_pose` is the measured one.
+
+        Args:
+            q: joint positions [rad]. Default: the current joint positions.
+        """
+        position, orientation = self.kinematics.fk(self.q if q is None else q)
+        return Pose(position, orientation)
+
+    def ik(
+        self,
+        position: List | NDArray | None = None,
+        pose: Pose | None = None,
+        q_seed: List | NDArray | None = None,
+    ) -> NDArray:
+        """Joint positions that put the end effector at a pose. Nothing moves.
+
+        Several joint positions reach the same pose; the one closest to `q_seed` is returned.
+
+        Args:
+            position: target position [x, y, z] in the base frame [m]; keeps the current
+                orientation unless `pose` is given too.
+            pose: target pose. Either `position` or `pose` must be given.
+            q_seed: joint positions to start from [rad]. Default: the current joint positions.
+
+        Returns:
+            Joint positions [rad], e.g. for `move_to_joints`.
+
+        Raises:
+            RuntimeError: the pose cannot be reached (out of the workspace or of the joint limits).
+        """
+        if position is None and pose is None:
+            raise ValueError("Either position or pose must be given.")
+        target = pose.copy() if pose is not None else self.end_effector_pose
+        if position is not None:
+            position = np.asarray(position, dtype=float)
+            if position.shape != (3,):
+                raise ValueError(f"Expected a position [x, y, z], got an array of shape {position.shape}")
+            target.position = position
+        solution = self.kinematics.ik(target.position, target.orientation, self.q if q_seed is None else q_seed)
+        if not solution.success:
+            raise RuntimeError(
+                f"No joint positions reach position {np.round(target.position, 3)} m with the requested orientation: "
+                f"closest is {1e3 * solution.position_error:.1f} mm and {np.degrees(solution.rotation_error):.1f} deg away"
+            )
+        return solution.q
 
     def plan_joint_trajectory(
         self,
