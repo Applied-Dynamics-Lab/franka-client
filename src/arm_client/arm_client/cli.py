@@ -1,0 +1,289 @@
+"""``fr3``: run the robot from a terminal.
+
+    fr3 status                          where the robot is, which controller runs
+    fr3 home                            move to the home joints
+    fr3 move 0.4 0.0 0.3                move the end effector to a position [m] (keeps orientation)
+    fr3 move 0.4 0.0 0.3 --rpy 180 0 0  ... and an orientation (roll, pitch, yaw in degrees)
+    fr3 move-joints 0 -45 0 -135 0 90 45 --deg
+    fr3 teleop                          drag a gizmo in the browser (http://localhost:8080)
+    fr3 record --name trial             record the robot's state until Ctrl-C
+    fr3 controllers                     list the controllers and their state
+    fr3 switch fr3_pose_controller      activate a controller
+
+    fr3 fk 0 -45 0 -135 0 90 45 --deg   end-effector pose at these joints (no robot needed)
+    fr3 ik 0.4 0.0 0.3 --rpy 180 0 0    joints that reach this pose (no robot needed)
+
+Motion commands print the target and wait for Enter; ``--yes`` skips that.
+``fr3 <command> --help`` lists each command's options.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Callable, Sequence
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+__all__ = ["main"]
+
+DEFAULT_NAMESPACE = "fr3"
+
+
+# -- formatting -------------------------------------------------------------------------------
+
+
+def format_joints(q, degrees: bool = True) -> str:
+    q = np.asarray(q, dtype=float)
+    values = np.degrees(q) if degrees else q
+    unit = "deg" if degrees else "rad"
+    return "[" + ", ".join(f"{v:7.2f}" for v in values) + f"] {unit}"
+
+
+def format_pose(position, orientation: Rotation) -> str:
+    roll, pitch, yaw = orientation.as_euler("xyz", degrees=True)
+    x, y, z = np.asarray(position, dtype=float)
+    return f"position [{x:.4f}, {y:.4f}, {z:.4f}] m, rpy [{roll:.1f}, {pitch:.1f}, {yaw:.1f}] deg"
+
+
+def parse_joints(values: Sequence[float], degrees: bool) -> np.ndarray:
+    q = np.asarray(values, dtype=float)
+    return np.radians(q) if degrees else q
+
+
+def rpy_rotation(rpy: Sequence[float] | None) -> Rotation | None:
+    return None if rpy is None else Rotation.from_euler("xyz", rpy, degrees=True)
+
+
+# -- robot ------------------------------------------------------------------------------------
+
+
+def connect(namespace: str):
+    """A ready `Robot`. Imported here so ``fr3 fk``/``ik``/``--help`` start without ROS."""
+    from arm_client.robot import Robot
+
+    robot = Robot(namespace=namespace)
+    robot.wait_until_ready(timeout=5.0)
+    return robot
+
+
+def confirm(message: str, assume_yes: bool, read: Callable[[str], str] = input) -> bool:
+    """Print what is about to happen; True if the operator presses Enter (or ``--yes``)."""
+    print(message)
+    if assume_yes:
+        return True
+    try:
+        answer = read("Press Enter to go, anything else to cancel: ")
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+    return answer.strip() == ""
+
+
+# -- commands ---------------------------------------------------------------------------------
+
+
+def cmd_status(args, robot) -> int:
+    pose = robot.end_effector_pose
+    print(f"controller : {robot.controller_switcher_client.get_active_controller()}")
+    print(f"joints     : {format_joints(robot.q)}")
+    print(f"end effector {format_pose(pose.position, pose.orientation)}")
+    try:
+        wrench = robot.end_effector_external_wrench
+        force = np.asarray(wrench["force"], dtype=float)
+        print(f"ext. force : [{force[0]:.2f}, {force[1]:.2f}, {force[2]:.2f}] N")
+    except (RuntimeError, KeyError, TypeError):
+        pass
+    print(f"homed      : {robot.is_homed()}")
+    return 0
+
+
+def cmd_home(args, robot) -> int:
+    q = np.asarray(robot.config.home_config, dtype=float)
+    if not confirm(f"Home: joints {format_joints(robot.q)} -> {format_joints(q)}", args.yes):
+        return 1
+    robot.home(time_to_home=args.duration)
+    return 0
+
+
+def cmd_move_joints(args, robot) -> int:
+    q = parse_joints(args.q, args.deg)
+    if not confirm(f"Move joints: {format_joints(robot.q)} -> {format_joints(q)}", args.yes):
+        return 1
+    robot.move_to_joints(q, duration=args.duration, max_joint_speed=args.speed)
+    return 0
+
+
+def cmd_move(args, robot) -> int:
+    from arm_client.robot import Pose
+
+    current = robot.end_effector_pose
+    orientation = rpy_rotation(args.rpy) or current.orientation
+    target = Pose(np.asarray(args.position, dtype=float), orientation)
+    q = robot.ik(pose=target)  # raises before anything moves if the pose cannot be reached
+    message = (
+        f"Move end effector:\n  from {format_pose(current.position, current.orientation)}\n"
+        f"  to   {format_pose(target.position, target.orientation)}\n"
+        f"  joints {format_joints(q)}"
+    )
+    if not confirm(message, args.yes):
+        return 1
+    robot.controller_switcher_client.switch_controller("joint_trajectory_controller")
+    robot.move_to(pose=target, speed=args.speed)
+    reached = robot.end_effector_pose
+    print(f"Reached {format_pose(reached.position, reached.orientation)}")
+    return 0
+
+
+def cmd_teleop(args, robot) -> int:
+    from arm_client.teleop import ViserTeleop, ViserTeleopConfig
+
+    teleop = ViserTeleop(robot, ViserTeleopConfig(rate_hz=args.rate))
+    teleop.start()
+    print("Teleoperation running: open http://localhost:8080 (Ctrl-C to stop)")
+    try:
+        teleop.wait()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        teleop.stop()
+    return 0
+
+
+def cmd_record(args, robot) -> int:
+    import time
+
+    run = robot.record(args.name, output_dir=args.output_dir, rate_hz=args.rate, notes=args.notes,
+                       robot_state=args.robot_state)
+    with run:
+        print("Recording (Ctrl-C to stop)" + (f" for {args.seconds:g} s" if args.seconds else ""))
+        try:
+            if args.seconds:
+                time.sleep(args.seconds)
+            else:
+                while True:
+                    time.sleep(0.5)
+        except KeyboardInterrupt:
+            print()
+    print(f"Recorded {run.summary()} -> {run.run_dir}")
+    return 0
+
+
+def cmd_controllers(args, robot) -> int:
+    for controller in robot.controller_switcher_client.get_controller_list():
+        print(f"{controller.state:>12}  {controller.name}")
+    return 0
+
+
+def cmd_switch(args, robot) -> int:
+    robot.controller_switcher_client.switch_controller(args.controller)
+    print(f"Active: {robot.controller_switcher_client.get_active_controller()}")
+    return 0
+
+
+def cmd_fk(args, robot=None) -> int:
+    from arm_client.planning.kinematics import FR3Kinematics
+
+    position, orientation = FR3Kinematics().fk(parse_joints(args.q, args.deg))
+    print(format_pose(position, orientation))
+    return 0
+
+
+def cmd_ik(args, robot=None) -> int:
+    from arm_client.planning.kinematics import FR3Kinematics
+    from arm_client.robot_config import FR3Config
+
+    kinematics = FR3Kinematics()
+    seed = parse_joints(args.seed, args.deg) if args.seed is not None else np.asarray(FR3Config().home_config)
+    orientation = rpy_rotation(args.rpy) or kinematics.fk(seed)[1]
+    solution = kinematics.ik(args.position, orientation, seed)
+    print(f"joints {format_joints(solution.q, degrees=args.deg)}")
+    print(f"error  {1e3 * solution.position_error:.2f} mm, {np.degrees(solution.rotation_error):.2f} deg")
+    if not solution.success:
+        print("Not reachable: the closest joints found are above.", file=sys.stderr)
+        return 1
+    return 0
+
+
+# -- parser -----------------------------------------------------------------------------------
+
+# Commands that do not need the robot
+OFFLINE = {"fk", "ik"}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="fr3", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="\n".join(__doc__.split("\n")[2:]),
+    )
+    parser.add_argument("--namespace", default=DEFAULT_NAMESPACE, help="ROS namespace of the robot (default: fr3)")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="command")
+
+    def add(name: str, func, help_text: str) -> argparse.ArgumentParser:
+        p = sub.add_parser(name, help=help_text, description=help_text)
+        p.set_defaults(func=func)
+        return p
+
+    add("status", cmd_status, "Print the joints, end-effector pose and active controller")
+
+    p = add("home", cmd_home, "Move to the home joints (joint_trajectory_controller)")
+    p.add_argument("--duration", type=float, default=None, help="duration of the move [s] (default: config)")
+    p.add_argument("-y", "--yes", action="store_true", help="do not ask before moving")
+
+    p = add("move-joints", cmd_move_joints, "Move to joint positions (joint_trajectory_controller)")
+    p.add_argument("q", type=float, nargs=7, help="7 joint positions [rad, or deg with --deg]")
+    p.add_argument("--deg", action="store_true", help="joint positions in degrees")
+    p.add_argument("--duration", type=float, default=None, help="duration of the move [s]")
+    p.add_argument("--speed", type=float, default=0.3, help="average speed of the joint that moves most [rad/s]")
+    p.add_argument("-y", "--yes", action="store_true", help="do not ask before moving")
+
+    p = add("move", cmd_move, "Move the end effector to a pose (IK + joint_trajectory_controller)")
+    p.add_argument("position", type=float, nargs=3, metavar=("X", "Y", "Z"), help="position in the base frame [m]")
+    p.add_argument("--rpy", type=float, nargs=3, metavar=("R", "P", "Y"), help="orientation [deg]; default: keep")
+    p.add_argument("--speed", type=float, default=0.05, help="end-effector speed [m/s]")
+    p.add_argument("-y", "--yes", action="store_true", help="do not ask before moving")
+
+    p = add("teleop", cmd_teleop, "Drag a gizmo in the browser; the robot follows (fr3_pose_controller)")
+    p.add_argument("--rate", type=float, default=30.0, help="target rate [Hz]")
+
+    p = add("record", cmd_record, "Record the robot's state to data/runs/<name>/ until Ctrl-C")
+    p.add_argument("--name", default=None, help="run name (default: run_<date>_<time>)")
+    p.add_argument("--output-dir", default="data/runs", help="where runs are written")
+    p.add_argument("--rate", type=float, default=100.0, help="samples per second per stream")
+    p.add_argument("--seconds", type=float, default=None, help="stop after this long (default: Ctrl-C)")
+    p.add_argument("--notes", default="", help="free text stored with the run")
+    p.add_argument("--robot-state", action="store_true", help="also record the full FrankaRobotState")
+
+    add("controllers", cmd_controllers, "List the controllers and their state")
+    p = add("switch", cmd_switch, "Activate a controller")
+    p.add_argument("controller", help="e.g. fr3_pose_controller, joint_trajectory_controller, osc_controller")
+
+    p = add("fk", cmd_fk, "End-effector pose at joint positions (no robot needed)")
+    p.add_argument("q", type=float, nargs=7, help="7 joint positions [rad, or deg with --deg]")
+    p.add_argument("--deg", action="store_true", help="joint positions in degrees")
+
+    p = add("ik", cmd_ik, "Joint positions that reach a pose (no robot needed)")
+    p.add_argument("position", type=float, nargs=3, metavar=("X", "Y", "Z"), help="position in the base frame [m]")
+    p.add_argument("--rpy", type=float, nargs=3, metavar=("R", "P", "Y"), help="orientation [deg]; default: home's")
+    p.add_argument("--seed", type=float, nargs=7, help="joints to start from (default: home)")
+    p.add_argument("--deg", action="store_true", help="--seed and the result in degrees")
+    return parser
+
+
+def main(argv: list[str] | None = None, connect_fn: Callable[[str], object] = connect) -> int:
+    args = build_parser().parse_args(argv)
+    if args.command in OFFLINE:
+        return args.func(args)
+    robot = connect_fn(args.namespace)
+    try:
+        return args.func(args, robot)
+    except (ValueError, RuntimeError) as e:
+        print(f"fr3 {args.command}: {e}", file=sys.stderr)
+        return 1
+    finally:
+        robot.shutdown()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
