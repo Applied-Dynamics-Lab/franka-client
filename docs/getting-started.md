@@ -185,8 +185,9 @@ Follow the steps to install the project:
     The workspace is sourced when the environment starts. If a build adds a **new** package, start a new
     `pixi shell` (or `pixi run` command) to pick it up. Rebuilding existing packages needs no extra step.
 
-The python-only packages in `python/` (`pyrim`, `rim_teleop`) are installed in the pixi environment
-during `pixi install`. Edits to them take effect immediately, without a rebuild.
+The python-only packages (`fr3_haptic` in `python/`, and `pyrim`, `haptic_teleop`, `experiment_logger`
+from the `external/adl-python` submodule) are installed in the pixi environment during `pixi install`.
+Edits to them take effect immediately, without a rebuild.
 
 
 ## 5. Control the robot!
@@ -196,17 +197,26 @@ during `pixi install`. Edits to them take effect immediately, without a rebuild.
     fr3-launch
     ```
 
-2. Run an example
+2. Check the connection
     ```bash
     # On your workstation
-    pixi run -e humble python examples/00_home.py
+    pixi run -e humble fr3 status
     ```
+
+3. Home the robot, then run an example
+    ```bash
+    pixi run -e humble fr3 home
+    pixi run -e humble python examples/11_joints_and_kinematics.py
+    ```
+
+The [Franka Client](franka-client/arm-client.md) page lists the terminal commands and the Python API
+(moving, kinematics, recording an experiment, browser teleoperation).
 
 If you wish to to run scripts from Visual Studio Code, look at [VS Code Setup Instructions](). 
 
 
-Explore the other [`examples`](https://github.com/McGill-Applied-Dynamics-Lab/adl-ros2/tree/main/examples) 
-to discover various ways of controlling the robots.
+Explore the other [`examples`](https://github.com/McGill-Applied-Dynamics-Lab/adl-ros2/tree/main/examples):
+its README lists them by task.
 
 
 ## Next Steps

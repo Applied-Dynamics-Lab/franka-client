@@ -1,7 +1,7 @@
 """Manual real-device validation for Inverse3 mapping and force rendering.
 
 Run manually (not a pytest file):
-  pixi run -e humble python src/arm_client/test/manual_inverse3_viser_validation.py
+  pixi run -e humble python src/arm_client/test/i3_manual_validation.py
 """
 
 from __future__ import annotations

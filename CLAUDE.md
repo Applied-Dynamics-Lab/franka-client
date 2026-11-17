@@ -48,6 +48,9 @@ Tests for the python-only package in `python/` (`fr3_haptic`): `pixi run -e humb
 | File | Role |
 |------|------|
 | [src/arm_client/arm_client/robot.py](src/arm_client/arm_client/robot.py) | Primary `Robot` class — state I/O, controller switching, trajectory planning/execution, teleop helpers |
+| [src/arm_client/arm_client/cli.py](src/arm_client/arm_client/cli.py) | `fr3` command line |
+| [src/arm_client/arm_client/recording.py](src/arm_client/arm_client/recording.py) | `Recording`: topics → MCAP run via `experiment_logger` |
+| [src/arm_client/arm_client/planning/kinematics.py](src/arm_client/arm_client/planning/kinematics.py) | `FR3Kinematics`: FK, single-pose IK, joint limits (no ROS) |
 | [src/arm_client/arm_client/robot_config.py](src/arm_client/arm_client/robot_config.py) | FR3 defaults: joint names, home config, topics, IK/planner weights/limits |
 | [src/arm_client/arm_client/control/controller_switcher.py](src/arm_client/arm_client/control/controller_switcher.py) | controller_manager service client (load/configure/list/switch) |
 | [src/arm_client/arm_client/control/joint_trajectory_controller_client.py](src/arm_client/arm_client/control/joint_trajectory_controller_client.py) | `FollowJointTrajectory` action and joint trajectory topic publishing |
@@ -102,6 +105,11 @@ Controller switching is explicit via controller_manager services. `Robot.home()`
 ## Robot API Patterns
 
 - Call `Robot.wait_until_ready()` before commanding motion.
+- `Robot.move_to_joints(q, duration=None)` moves in joint space through `joint_trajectory_controller` (switched to); it refuses targets outside the joint limits. `home()` goes through it.
+- `Robot.fk(q=None)` / `Robot.ik(position | pose, q_seed=None)` use the model only (nothing moves), defaulting to the current state; `ik` raises when unreachable. `arm_client.planning.kinematics.FR3Kinematics` is the same without a robot.
+- `Robot.record(name, notes=, metadata=)` is a context manager recording `joint_states`, `ee_pose`, `ee_wrench`, `target_pose` to `data/runs/<name>/` (`arm_client.recording`); `run.log(stream, values)` adds samples on the same clock. Never overwrites a run.
+- `arm_client.teleop.ViserTeleop(robot)` drives `fr3_pose_controller` from a browser gizmo (pose targets at 30 Hz, deadband, clipped to the workspace box).
+- `fr3` (`arm_client/cli.py`) wraps these for the terminal: `status`, `home`, `move`, `move-joints`, `teleop`, `record`, `controllers`, `switch`, and offline `fk` / `ik`. Motion commands confirm first unless `--yes`.
 - `Robot.move_to()` dispatches based on active controller: joint-space active → IK + joint trajectory; otherwise → Cartesian interpolation + target pose publishing.
 - `Robot.execute_sequence()` for ordered multi-step experiment pipelines (supports trajectories and callables).
 - `Robot.online_planning()` for online IK in teleoperation loops.
