@@ -59,7 +59,6 @@ nav = [
     ] },
     # { "References" = "reference/index.md" },
     # { "User Guides" = [
-    #     "user-guide/delay-rim.md",
     #     "user-guide/experiments.md",
     #     "user-guide/installation.md",
     # ] },

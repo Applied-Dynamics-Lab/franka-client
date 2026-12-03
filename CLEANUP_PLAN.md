@@ -26,8 +26,8 @@ Status as of 2026-12-03. Branch `feat/client-api` holds everything below that is
 
 `fr3_teleop` / `fr3_haptic` items are in [python/fr3_haptic/PLAN.md](python/fr3_haptic/PLAN.md).
 
-- [ ] `franka_rim` launch files reference removed nodes
-- [ ] `docs/user-guide/delay-rim.md` and `docs/developer-guide/dev.md` still mention `inverse3_node`
+- [x] `franka_rim` launch files needed the removed Inverse3 / teleop / network_sim nodes: removed
+- [x] `docs/user-guide/delay-rim.md` removed, `docs/developer-guide/dev.md` points to `fr3 teleop` / `fr3_teleop`
 - [x] Push the archive branch? `git push origin archive/legacy-ros-packages`
 
 ### Robot test — before merging (user)
@@ -56,6 +56,9 @@ On `feat/client-api` (contains the rim-delay branch; the `fr3_teleop` test is in
 - [ ] Rename on GitHub; update remotes, README, docs site, CLAUDE.md, pixi project name
 - [ ] Archive the remaining legacy packages at the same time (`franka_rim`, `robot_tasks`,
       `adg_ros2_utils`, …) on the archive branch, after checking nothing still imports them
+      - `franka_rim` is already broken: 3 tests fail on API drift (`FrankaModel.fa`,
+        `_build_model_message` arguments), 3 need `launch_pytest` (not in the env). Only
+        `experiments/benchmarks/pose_traj_ik_example.py` uses it (for the URDF, with a fallback).
 
 ## 3. Client API and docs
 
