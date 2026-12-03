@@ -94,13 +94,9 @@ Controller switching is explicit via controller_manager services. `Robot.home()`
 
 **Server-side controllers to be aware of:** `joint_trajectory_controller`, `osc_pd_controller`, `joint_space_controller`, `fr3_pose_controller`, `cartesian_impedance_controller`, `joint_impedance_controller`.
 
-## IK and Planning
+## IK, Planning and Topics
 
-- Use PyRoki + JAX (`jax`, `jaxls`, `jaxlie`, `jax_dataclasses`) as the primary IK/planning stack.
-- Preferred pattern: sequential dense IK with warm-start between waypoints and a similarity/rest cost to prevent joint flips.
-- Always maintain strong pose tracking costs (position + orientation) and joint limit constraints.
-- Seed each trajectory segment with the previous segment's endpoint to maintain joint continuity.
-- Keep endpoint-accuracy safeguards (final-point exact IK solve).
+IK/planning rules (PyRoki + JAX, sequential dense IK) and the `arm_client` topic/service list: [src/arm_client/CLAUDE.md](src/arm_client/CLAUDE.md).
 
 ## Robot API Patterns
 
@@ -118,62 +114,13 @@ Controller switching is explicit via controller_manager services. `Robot.home()`
 - `Robot.jog(linear, angular)` / `stop_jog()` send a **velocity command** on `target_jog` (only `fr3_pose_controller`, listed in `config.jog_controllers`). Exclusive with the reference: the pose is not republished from `jog()` until the next pose target.
 - With `fr3_pose_controller`, send pose goals once (`set_target` / `move_to`): the controller replans a jerk-limited move (Ruckig) on every new target, limits in `configs/controllers/fr3_pose/`.
 
-## ROS Topics/Services (arm_client)
-
-**Published:** `target_pose` (PoseStamped), `target_joint` (JointState), `target_trajectory` (CartesianTrajectory), `target_wrench` (WrenchStamped), `target_twist` (TwistStamped, feedforward), `target_accel` (AccelStamped, feedforward), `target_jog` (TwistStamped, velocity command)
-
-**Subscribed:** `current_pose` (PoseStamped), `joint_states` (JointState), `/fr3/franka_robot_state_broadcaster/external_wrench_in_base_frame` (WrenchStamped)
-
-**Services:** `controller_manager/{load,configure,list,switch}_controller`
-
-**Action:** `joint_trajectory_controller/follow_joint_trajectory`
-
 ## Data Logging
 
 Do not assume synchronized sample counts between pose and joint streams. Always use explicit per-stream timestamps when computing derivatives, delays, or tracking error.
 
 ## Haptic Teleoperation (`fr3_haptic`)
 
-Bilateral haptic teleoperation of the real FR3 with a Haply Inverse3, built on `haptic_teleop` and `pyrim` (adl-python). See [python/fr3_haptic/README.md](python/fr3_haptic/README.md); the docstring of [teleop.py](python/fr3_haptic/src/fr3_haptic/teleop.py) is the reference.
-
-```bash
-pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml [--method ...] [--force] [--save]
-```
-
-### Architecture
-The haptic loop (device, rendering method, guards, watchdog) runs in its own ROS-free process (`haptic_teleop.HapticProcess`, 1 kHz). The `fr3_teleop` process runs the robot side, and the two exchange the latest values through shared-memory mailboxes.
-
-| Direction | What runs | Rate |
-|-----------|-----------|------|
-| Robot → haptic | `FR3Plant` callbacks publish the interface state from each `osc_controller` tick | `--model-update-hz` |
-| Robot → haptic | `RimModelLoop` recomputes the dynamics model (`proxy-rim` only) | `--rim-update-hz` |
-| Haptic → robot | `CommandLoop` streams targets to `osc_controller` | `--command-hz` |
-
-- Coupling methods (`zoh`, `linear`, `tdpa-zoh`, `tdpa-linear`): the leader state is the controller's target, and the controller's interface-axis gains are set to the coupling `kv`, `dv`.
-- Proxy methods (`proxy-rim`, `proxy-fixed-mass`): the proxy runs in the haptic process and is streamed as the target with a feedforward force (`-force`, clamped at `--feedforward-cap`).
-
-### Key files
-| File | Role |
-|------|------|
-| [python/fr3_haptic/src/fr3_haptic/teleop.py](python/fr3_haptic/src/fr3_haptic/teleop.py) | Entry point: arguments, setup, run, logging |
-| [python/fr3_haptic/src/fr3_haptic/session.py](python/fr3_haptic/src/fr3_haptic/session.py) | `CommandLoop`, `RimModelLoop` |
-| [python/fr3_haptic/src/fr3_haptic/plant.py](python/fr3_haptic/src/fr3_haptic/plant.py) | The real FR3 as a `haptic_teleop` plant; `freeze()` holds the robot |
-| [python/fr3_haptic/src/fr3_haptic/links.py](python/fr3_haptic/src/fr3_haptic/links.py) | Simulated delays per link, 5G trace replay |
-| [python/fr3_haptic/src/fr3_haptic/adapters/model_estimator_adapter.py](python/fr3_haptic/src/fr3_haptic/adapters/model_estimator_adapter.py) | Pinocchio dynamics; produces `DynModel` from live robot state |
-| [python/fr3_haptic/configs/teleop.yaml](python/fr3_haptic/configs/teleop.yaml) | Defaults; every key is a CLI flag's `dest` |
-| [external/adl-python/packages/pyrim/src/pyrim/core/](external/adl-python/packages/pyrim/src/pyrim/core/) | `RIM`, `RIMCalculator`, `RIMIntegrator`, `InterfaceFrame`, `DynModel` |
-
-### Safety-relevant ordering in `fr3_teleop`
-- Arguments are checked before the robot moves.
-- Target streaming is enabled before the controller switch, so no stale target reaches the new controller.
-- Forces are off unless `--force`.
-- A setup that fails or is interrupted sends a freeze target and releases what it created (`_SetupUndo`); during the run, the `finally` blocks do.
-- The haptic watchdog freezes the robot when plant samples go stale (`--plant-max-age-ms`).
-
-### Key tuning parameters
-- `contact_surface`: height of the physical surface on the interface axis, robot base frame; must be set for each setup (proxy methods).
-- `kv` / `dv`: coupling stiffness and damping.
-- `force_gain`, `max_i3_force`: force scale and clamp at the handle.
+Architecture, key files, safety-relevant ordering and tuning: [python/fr3_haptic/CLAUDE.md](python/fr3_haptic/CLAUDE.md).
 
 ## Development Conventions
 
