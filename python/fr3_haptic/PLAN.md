@@ -123,6 +123,14 @@ method (so the server-side `K`, `D` cannot drift from what ZOH assumes), with de
 ### Phase 5 — daily-use teleop
 - 3-DoF translation, clutch / indexing, orientation hold, `Robot` API integration.
 
+## Cleanup to-do (from the repo cleanup, 2026-12-03)
+
+- [ ] Robot test of the setup undo (`_SetupUndo`) and the `--guide` check before the robot moves (`6888508`)
+- [ ] Shutdown order: the freeze is sent after `haptic.join` (up to 10 s); send it first. **Needs a decision.**
+- [ ] Split `teleop.py`'s `main()` (411 lines)
+- [ ] Complete the `pyproject.toml` dependencies (regenerates `pixi.lock`: do it with a merge)
+- [ ] `tau_ext` unused in `adapters/model_estimator_adapter.py`
+
 ## Dependencies on the controller work (`franka-server`, branch `feat/osc-controller`)
 
 - `osc_controller` per-axis gains in N/m (`inertia_decoupling: false`) — exists.
