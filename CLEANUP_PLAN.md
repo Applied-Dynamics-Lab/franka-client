@@ -113,13 +113,16 @@ So the core client needs only `experiment_logger` (pure Python: numpy, mcap, fox
       `feat/waveguide-demos` branch already splits a haptic feature: reuse it at the merge.
 - [x] Recording for users without access: **publish `experiment_logger` as its own public
       package** (decided 2026-12-04). Steps:
-  - [ ] Read the code for anything that should not be public (paths, names, lab data in
-        examples/tests)
-  - [ ] Pick a license (none declared in its `pyproject.toml` today). **Needs a decision.**
-  - [ ] New public repo `Applied-Dynamics-Lab/experiment-logger`, with its history:
-        `git filter-repo --subdirectory-filter packages/experiment_logger` on a fresh clone of
-        adl-python (or `git subtree split`)
-  - [ ] README, tests in CI, tag `v0.1.0`; PyPI later if needed (check the name is free)
+  - [x] Code read: nothing private; references to the adl-python monorepo reworded
+  - [x] License: **MIT** (copyright "Applied Dynamics Lab")
+  - [x] Repo prepared locally at `/usr/local/data/csirois/git/experiment-logger` (branch `main`,
+        10 commits of history via `git subtree split` from adl-python `d6609e6`, tag `v0.1.0`):
+        LICENSE, standalone README, `pyproject` metadata, `.gitignore`, GitHub Actions pytest on
+        Python 3.10–3.12. Tests pass in a clean venv with PyPI dependencies (11 passed).
+  - [ ] Create `Applied-Dynamics-Lab/experiment-logger` on GitHub (public, empty), then push:
+        `git remote add origin git@github.com:Applied-Dynamics-Lab/experiment-logger.git &&
+        git push -u origin main --tags` (user)
+  - [ ] PyPI later if needed (check the name is free)
   - [ ] This repo: `experiment_logger = { git = "https://github.com/Applied-Dynamics-Lab/experiment-logger", tag = "v0.1.0" }`
         in the core dependencies, instead of the submodule path
   - [ ] adl-python: depend on the new repo the same way and remove `packages/experiment_logger`
