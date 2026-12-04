@@ -111,21 +111,23 @@ So the core client needs only `experiment_logger` (pure Python: numpy, mcap, fox
 - [ ] Move `pyrim`, `haptic_teleop`, `utilities` and `fr3_haptic` out of the root dependencies
       into a `haptic` feature and environment (`pixi run -e haptic fr3_teleop`). Agreed. The
       `feat/waveguide-demos` branch already splits a haptic feature: reuse it at the merge.
-- [ ] `experiment_logger` (recording) also into an optional feature; the basic client runs
-      without it (checked above).
-- [ ] Recording for users without access — pick one (**needs a decision**):
-      1. publish `experiment_logger` alone (940 lines, generic) as its own public repo or on
-         PyPI, and depend on it by git URL / version; adl-python keeps using it the same way;
-      2. a small built-in writer in `arm_client` used when `experiment_logger` is missing, writing
-         the same layout (`samples.mcap` + `metadata.json`) so runs load the same way (~150
-         lines, a second copy of the format to keep in step);
-      3. no recording without access: `robot.record()` says to use `ros2 bag record -s mcap`.
+- [x] Recording for users without access: **publish `experiment_logger` as its own public
+      package** (decided 2026-12-04). Steps:
+  - [ ] Read the code for anything that should not be public (paths, names, lab data in
+        examples/tests)
+  - [ ] Pick a license (none declared in its `pyproject.toml` today). **Needs a decision.**
+  - [ ] New public repo `Applied-Dynamics-Lab/experiment-logger`, with its history:
+        `git filter-repo --subdirectory-filter packages/experiment_logger` on a fresh clone of
+        adl-python (or `git subtree split`)
+  - [ ] README, tests in CI, tag `v0.1.0`; PyPI later if needed (check the name is free)
+  - [ ] This repo: `experiment_logger = { git = "https://github.com/Applied-Dynamics-Lab/experiment-logger", tag = "v0.1.0" }`
+        in the core dependencies, instead of the submodule path
+  - [ ] adl-python: depend on the new repo the same way and remove `packages/experiment_logger`
+        (its `pixi.toml` has a path dependency on it today); fix its docs
 - [ ] Verify that `pixi install -e humble` works with the submodule *not* checked out. The lock
       covers every environment, so a missing path for the `haptic` env may still break it. If it
       does, the haptic dependencies go into a separate manifest (e.g. `python/fr3_haptic/pixi.toml`
       or a second workspace) instead of a feature.
-- [ ] `fr3 record` / `robot.record()` without `experiment_logger`: a clear error saying what to
-      install, instead of an `ImportError`.
 - [ ] Getting-started: say which steps need adl-python access (`git submodule update --init`,
       the `haptic` env) and which do not.
 
