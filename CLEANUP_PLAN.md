@@ -55,9 +55,11 @@ Do both in one go, so links and remotes change once.
 
 - [ ] Settle the name: **franka-client** (chosen) vs `franka_cim` (written in
       `external/adl-python/CLAUDE.md`). Make both repos agree.
-- [ ] Pick the new organization. Is adl-python moving too? (decides the submodule URL, see 2b)
-- [ ] Transfer on GitHub (Settings → Transfer), then rename. A transfer keeps issues, PRs and
-      history, and GitHub redirects the old URL — but do not rely on the redirect.
+- [x] New organization: **Applied-Dynamics-Lab** (https://github.com/Applied-Dynamics-Lab),
+      where adl-python already is: the submodule URL in `.gitmodules` does not change.
+- [ ] Before: merge or push the open branches; tell users the date.
+- [ ] Transfer on GitHub (Settings → Transfer), then rename.
+- [ ] Give the lab members access in the new org (team access does not move with a transfer).
 - [ ] Update the hard-coded org / repo names (~20 files): `README.md`, `docs/index.md`,
       `docs/getting-started.md`, `docs/user-guide/installation.md`, `zensical.toml` (site and
       repo URL), `pixi.toml`, `pyproject.toml`, `.gitmodules`, `.devcontainer/*`, `.vscode/*`,
@@ -66,6 +68,18 @@ Do both in one go, so links and remotes change once.
 - [ ] Every clone (lab PCs, franka-pc): `git remote set-url origin <new url>`;
       `git submodule sync` if the submodule URL changed
 - [ ] Rename the local folder and `CLAUDE.md` / pixi project name
+
+**Impact on current users**
+
+| What | After the move |
+|---|---|
+| `git pull` / `push` on existing clones | Keep working: GitHub redirects the old URL (until someone creates a repo at the old name). Still run `git remote set-url origin git@github.com:Applied-Dynamics-Lab/<name>.git`. |
+| Access | Individual collaborators move with the repo; teams of the old org do not. Users need access in Applied-Dynamics-Lab. |
+| Issues, PRs, history, branches, stars | Move with the repo. Open PRs keep working. |
+| Docs site | **Old links break**: GitHub Pages does not redirect. New URL `applied-dynamics-lab.github.io/<name>/` (`site_url`, `repo_url` in `zensical.toml`). |
+| Actions | Repo secrets move; org secrets do not (none used today, check). |
+| Renaming the local folder (optional) | `.pixi/`, `build_humble/`, `install_humble/` hold absolute paths: run `pixi install` and `pixi run -e humble build` again. The franka-server VS Code workspace points to `../../adl-ros2`. |
+| franka-pc | Nothing: the server does not clone this repo. |
 - [ ] Archive the remaining legacy packages at the same time (`franka_rim`, `robot_tasks`,
       `adg_ros2_utils`, …) on the archive branch, after checking nothing still imports them
       - `franka_rim` is already broken: 3 tests fail on API drift (`FrankaModel.fa`,
@@ -88,16 +102,24 @@ someone who only wants to move the arm.
 
 So the core client needs only `experiment_logger` (pure Python: numpy, mcap, foxglove-sdk, pandas).
 
+**Checked (2026-12-04):** with all four adl-python packages blocked, `arm_client.robot`, `cli`,
+`teleop` and `planning.kinematics` import fine. Only recording (`robot.record()`, `fr3 record`,
+`examples/10_record.py`) needs `experiment_logger`. Making adl-python public is not an option.
+
 **Proposal.**
 
 - [ ] Move `pyrim`, `haptic_teleop`, `utilities` and `fr3_haptic` out of the root dependencies
-      into a `haptic` feature and environment (`pixi run -e haptic fr3_teleop`). The
+      into a `haptic` feature and environment (`pixi run -e haptic fr3_teleop`). Agreed. The
       `feat/waveguide-demos` branch already splits a haptic feature: reuse it at the merge.
-- [ ] `experiment_logger` for everyone — pick one (**needs a decision**):
-      1. make adl-python public (simplest, if the lab agrees);
-      2. publish `experiment_logger` alone (its own public repo or PyPI) and depend on it by
-         git URL / version — recommended if adl-python stays private;
-      3. copy it into this repo (no access needed, but the two copies drift).
+- [ ] `experiment_logger` (recording) also into an optional feature; the basic client runs
+      without it (checked above).
+- [ ] Recording for users without access — pick one (**needs a decision**):
+      1. publish `experiment_logger` alone (940 lines, generic) as its own public repo or on
+         PyPI, and depend on it by git URL / version; adl-python keeps using it the same way;
+      2. a small built-in writer in `arm_client` used when `experiment_logger` is missing, writing
+         the same layout (`samples.mcap` + `metadata.json`) so runs load the same way (~150
+         lines, a second copy of the format to keep in step);
+      3. no recording without access: `robot.record()` says to use `ros2 bag record -s mcap`.
 - [ ] Verify that `pixi install -e humble` works with the submodule *not* checked out. The lock
       covers every environment, so a missing path for the `haptic` env may still break it. If it
       does, the haptic dependencies go into a separate manifest (e.g. `python/fr3_haptic/pixi.toml`
@@ -126,7 +148,7 @@ So the core client needs only `experiment_logger` (pure Python: numpy, mcap, fox
 - [ ] Gripper commands in `fr3` (open / close / grasp) and in the docs
 - [ ] Go through the remaining examples (`00`–`09`) and check them against the current API
 - [ ] Getting-started guide tested by someone new to the robot
-- [ ] Docs page **"Use the client in your own experiment"**, with the two ways:
+- [ ] Docs page **"Use the client in your own experiment"** (agreed), with the two ways:
       1. **In this repo**: `experiments/<your_exp>/` with a script per experiment (params at the
          top, `robot.record()`, analysis next to it), run with `pixi run -e humble python ...`.
          Add a template folder (`experiments/_template/`) to copy.
