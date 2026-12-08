@@ -33,7 +33,7 @@ To run a single test file directly:
 pixi run -e humble pytest src/<package>/test/test_foo.py
 ```
 
-Tests for the python-only package in `python/` (`fr3_haptic`): `pixi run -e humble test-py`. The `adl-python` packages are tested in their own repo.
+Tests for the python-only package in `python/` (`fr3_haptic`): `pixi run -e haptic test-py` (the `haptic` env needs access to the private adl-python repo). The `adl-python` packages are tested in their own repo.
 
 ## Architecture
 
@@ -72,16 +72,17 @@ Plain Python packages (no `package.xml`), installed into the pixi env as editabl
 
 In `python/`:
 
-- **fr3_haptic** — haptic teleoperation of the real FR3; imports `arm_client`/`rclpy`, so it needs the colcon overlay sourced. Entry points: `fr3_teleop` (run), `fr3_plot` (figures of a saved run)
+- **fr3_haptic** — haptic teleoperation of the real FR3 (`haptic` env only); imports `arm_client`/`rclpy`, so it needs the colcon overlay sourced. Entry points: `fr3_teleop` (run), `fr3_plot` (figures of a saved run)
 
-In the `external/adl-python` git submodule (`packages/`), shared with other repos — change them there, not here:
+External packages, changed in their own repos, not here:
 
-- **pyrim** — ROS-free RIM core: interface frame, `RIMCalculator`, thread-safe `RIMIntegrator`, `RIM` facade
-- **haptic_teleop** — ROS-free haptic loop process, rendering methods (ZOH, linear, TDPA, proxy), devices
-- **experiment_logger** — run logging and loading
-- **utilities** — shared helpers
+- **experiment_logger** — run logging and loading; public repo `Applied-Dynamics-Lab/experiment-logger`, pinned by tag in the core dependencies (every env)
+- From the private `Applied-Dynamics-Lab/adl-python` repo, pinned by commit (`rev`) in the `haptic` feature only, so the other envs install without access to it. The `external/adl-python` submodule is the same repo, for developing it and for the rim-delays analysis tools; pixi does not install from it.
+  - **pyrim** — ROS-free RIM core: interface frame, `RIMCalculator`, thread-safe `RIMIntegrator`, `RIM` facade
+  - **haptic_teleop** — ROS-free haptic loop process, rendering methods (ZOH, linear, TDPA, proxy), devices
+  - **utilities** — shared helpers
 
-Put new code in `src/` as a colcon package if it needs ROS resources (msgs, launch, `ament_index` lookups); otherwise in `python/` with a `pyproject.toml` added to `pixi.toml`. Test with `pixi run -e humble test-py`.
+Put new code in `src/` as a colcon package if it needs ROS resources (msgs, launch, `ament_index` lookups); otherwise in `python/` with a `pyproject.toml` added to `pixi.toml`.
 
 ## Controller Strategy
 
