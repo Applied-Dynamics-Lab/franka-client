@@ -109,7 +109,8 @@ Hold, Snap gizmo to robot and Home.
 ### Examples
 
 [`examples/`](https://github.com/Applied-Dynamics-Lab/franka-client/tree/main/examples) has a
-script per task; its README says which one to start from.
+script per task; its README says which one to start from. For your own experiment, start from
+`experiments/_template/`: see [Your own experiment](your-experiment.md).
 
 ## Debugging in VS Code
 

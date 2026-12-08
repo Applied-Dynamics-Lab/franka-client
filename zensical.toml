@@ -43,6 +43,7 @@ nav = [
     { "Getting Started" = "getting-started.md" },
     { "Franka Client" = [
         "franka-client/arm-client.md",
+        "franka-client/your-experiment.md",
         "franka-client/haptic-teleop.md",
     ] },
     { "Franka Server" = [

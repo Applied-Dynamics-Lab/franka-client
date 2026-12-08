@@ -5,6 +5,9 @@ on the Franka PC. Each one starts from where the robot is: home it first (`fr3 h
 
 Many of these are also one-line terminal commands: `fr3 --help` lists them.
 
+For your own experiment (parameters, one run per condition, analysis), start from
+[`experiments/_template/`](../experiments/_template/README.md) instead.
+
 | I want to... | Example | Terminal |
 |---|---|---|
 | Home the robot | [00_home.py](00_home.py) | `fr3 home` |

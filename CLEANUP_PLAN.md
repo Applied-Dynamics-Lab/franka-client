@@ -110,9 +110,17 @@ So the core client needs only `experiment_logger` (pure Python: numpy, mcap, fox
 
 **Proposal.**
 
-- [ ] Move `pyrim`, `haptic_teleop`, `utilities` and `fr3_haptic` out of the root dependencies
-      into a `haptic` feature and environment (`pixi run -e haptic fr3_teleop`). Agreed. The
-      `feat/waveguide-demos` branch already splits a haptic feature: reuse it at the merge.
+- [x] `pyrim`, `haptic_teleop`, `utilities` and `fr3_haptic` moved to a `haptic` feature and
+      environment (`pixi run -e haptic fr3_teleop` / `test-py`) (`702b2eb`). The adl-python
+      packages are **git dependencies pinned to a commit** (`rev`), not paths into the submodule:
+      pixi checks the lock of every environment, so a missing path broke `pixi install -e humble`
+      for people without access (tested). `humble` and `haptic` share the solve group `humble`, so
+      they have the same versions (`humble` unchanged but for the four packages). Cost: adl-python
+      is no longer editable from the submodule; update it by changing `rev`.
+  - [ ] At the waveguide merge: reconcile with its haptic feature split and `wg` env
+  - [ ] Later (haptics update): the rim-delays analysis tools still read `experiment_logger` from
+        the submodule by path (`tools/recompute_metrics.py`, `talk_figures.ipynb`); then decide
+        whether to keep the submodule at all
 - [x] Recording for users without access: **publish `experiment_logger` as its own public
       package** (decided 2026-12-04). Steps:
   - [x] Code read: nothing private; references to the adl-python monorepo reworded
@@ -128,12 +136,9 @@ So the core client needs only `experiment_logger` (pure Python: numpy, mcap, fox
   - [ ] adl-python: depend on the new repo the same way and remove `packages/experiment_logger`
         (its `pixi.toml` has a path dependency on it today); fix its docs and the `franka_cim`
         name. Also: its `feat/rim-delays` branch has an `experiment_logger` change not on `dev`.
-- [ ] Verify that `pixi install -e humble` works with the submodule *not* checked out. The lock
-      covers every environment, so a missing path for the `haptic` env may still break it. If it
-      does, the haptic dependencies go into a separate manifest (e.g. `python/fr3_haptic/pixi.toml`
-      or a second workspace) instead of a feature.
-- [ ] Getting-started: say which steps need adl-python access (`git submodule update --init`,
-      the `haptic` env) and which do not.
+- [x] Verified (2026-12-08) on a fresh clone without the submodule, SSH blocked:
+      `pixi install -e humble --locked`, build, `fr3 fk` / `ik` all work.
+- [x] Getting-started: table of environments and which one needs adl-python access.
 
 ## 3. Client API and docs
 
@@ -154,15 +159,13 @@ So the core client needs only `experiment_logger` (pure Python: numpy, mcap, fox
 - [ ] Gripper commands in `fr3` (open / close / grasp) and in the docs
 - [ ] Go through the remaining examples (`00`–`09`) and check them against the current API
 - [ ] Getting-started guide tested by someone new to the robot
-- [ ] Docs page **"Use the client in your own experiment"** (agreed), with the two ways:
-      1. **In this repo**: `experiments/<your_exp>/` with a script per experiment (params at the
-         top, `robot.record()`, analysis next to it), run with `pixi run -e humble python ...`.
-         Add a template folder (`experiments/_template/`) to copy.
-      2. **From your own repo**: how to get `arm_client` + `arm_interfaces` there. Needs testing,
-         since `arm_client` is a colcon package and `arm_interfaces` must be built: options are
-         a clone of this repo whose overlay you source, this repo as a submodule, or a pixi path
-         dependency on the clone. Write down the one that works, with a minimal example repo.
-      Say what to commit (scripts, configs) and what not (`data/runs/`).
+- [x] Docs page **Your own experiment** (`docs/franka-client/your-experiment.md`): in
+      franka-client on a branch, or from your own repo with
+      `pixi run --manifest-path <franka-client>/pixi.toml -e humble python ...` (tested: runs in
+      your folder, sees the overlay); what to commit; analysis without ROS.
+- [x] `experiments/_template/` (`run.py`: parameters at the top, one run per condition,
+      summary after each run, session file; `analyze.py`; `.gitignore` for `data/`), tested
+      end to end with a stand-in robot (`src/arm_client/test/test_experiment_template.py`)
 
 ## 4. Server (later — leave it alone for now)
 

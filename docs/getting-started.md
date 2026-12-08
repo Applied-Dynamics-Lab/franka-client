@@ -138,8 +138,8 @@ fr3-launch
     from overheating.
 
 ## 4. Setup the client
-The ADL ROS2 packages provide various way for controlling the FR3. The easiest is to use the `arm_client`, a python wrapper
-around the ROS2 server.
+franka-client provides the `arm_client` Python API and the `fr3` command to control the FR3 from your
+workstation (Linux). They talk to the server over ROS 2, but you do not need to know ROS to use them.
 
 Follow the steps to install the project:
 
@@ -166,9 +166,10 @@ Follow the steps to install the project:
     
         This builds the ROS2 packages to `install_humble` and `build_humble`.
 
-4. Verify the installation
+4. Verify the installation (no robot needed)
     ```bash
     pixi run -e humble test-install
+    pixi run -e humble fr3 fk 0 -45 0 -135 0 90 45 --deg   # forward kinematics of the home pose
     ```
 
 !!! note "Pixi"
@@ -185,9 +186,16 @@ Follow the steps to install the project:
     The workspace is sourced when the environment starts. If a build adds a **new** package, start a new
     `pixi shell` (or `pixi run` command) to pick it up. Rebuilding existing packages needs no extra step.
 
-The python-only packages (`fr3_haptic` in `python/`, and `pyrim`, `haptic_teleop`, `experiment_logger`
-from the `external/adl-python` submodule) are installed in the pixi environment during `pixi install`.
-Edits to them take effect immediately, without a rebuild.
+!!! info "Environments"
+
+    | Environment | For | Access |
+    |---|---|---|
+    | `humble` | the client: `fr3`, `arm_client`, recording, browser teleoperation, examples | public |
+    | `haptic` | `humble` + haptic teleoperation with the Inverse3 (`fr3_teleop`, `python/fr3_haptic`) | needs read access to the private [adl-python](https://github.com/Applied-Dynamics-Lab/adl-python) repo, with an SSH key on GitHub |
+    | `analysis` | the rim-delays figures, on any laptop (no ROS) | public |
+
+    Without access to adl-python, everything but `haptic` installs and works: you do not need the
+    `external/adl-python` submodule (`git clone` does not fetch it).
 
 
 ## 5. Control the robot!
@@ -217,6 +225,9 @@ If you wish to to run scripts from Visual Studio Code, look at [VS Code Setup In
 
 Explore the other [`examples`](https://github.com/Applied-Dynamics-Lab/franka-client/tree/main/examples):
 its README lists them by task.
+
+To run your own experiment, in franka-client or from your own repo, see
+[Your own experiment](franka-client/your-experiment.md).
 
 
 ## Next Steps
