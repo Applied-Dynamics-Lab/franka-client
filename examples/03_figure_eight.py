@@ -1,8 +1,12 @@
 """Try to follow a "figure eight" target on the xy plane, elongated along y and centered on the start pose."""
 
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 import numpy as np
 from arm_client.robot import Robot
+
+REPO = Path(__file__).resolve().parents[1]
 
 # --- Setup ---
 robot = Robot(namespace="fr3")
@@ -43,7 +47,7 @@ max_time = 8.0
 robot.controller_switcher_client.switch_controller("osc_controller")
 # robot.osc_controller_parameters_client.load_param_config(file_path=CONFIG_DIR / "controllers" / "osc" / "default.yaml")
 robot.osc_controller_parameters_client.load_param_config(
-    file_path="/home/athena/csirois/git/adl-ros2/python/fr3_haptic/configs/osc_teleop.yaml"
+    file_path=REPO / "python" / "fr3_haptic" / "configs" / "osc_teleop.yaml"
 )
 
 

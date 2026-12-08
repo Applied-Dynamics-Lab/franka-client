@@ -39,7 +39,7 @@ Tests for the python-only package in `python/` (`fr3_haptic`): `pixi run -e humb
 
 **Two-repository system:**
 - **franka-server** (separate repo, mini-PC): real-time ROS2 C++ controllers, libfranka interface, hardware drivers. Never edit server-side controller logic here.
-- **adl-ros2** (this repo): high-level Python client API for research workflows — control, planning, teleoperation, experiment pipelines.
+- **franka-client** (this repo): high-level Python client API for research workflows — control, planning, teleoperation, experiment pipelines.
 
 **Keep all real-time loops and torque-level logic in franka-server. Keep all orchestration, planning, and research workflow code in arm_client.**
 

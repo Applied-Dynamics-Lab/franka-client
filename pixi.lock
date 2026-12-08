@@ -2,18 +2,18 @@ version: 7
 platforms:
 - name: linux-64
   virtual-packages:
-  - __unix=0=0
+  - __unix=0
   - __linux=4.18
   - __glibc=2.28
   - __archspec=0=x86_64
 - name: osx-64
   virtual-packages:
-  - __unix=0=0
+  - __unix=0
   - __osx=13.0
   - __archspec=0=x86_64
 - name: osx-arm64
   virtual-packages:
-  - __unix=0=0
+  - __unix=0
   - __osx=13.0
   - __archspec=0=m1
 - name: win-64
@@ -1011,11 +1011,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/wcwidth-0.6.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-3.23.0-pyhcf101f3_1.conda
       - pypi: ./
-      - pypi: ./external/adl-python/packages/experiment_logger
       - pypi: ./external/adl-python/packages/haptic_teleop
       - pypi: ./external/adl-python/packages/pyrim
       - pypi: ./external/adl-python/packages/utilities
       - pypi: ./python/fr3_haptic
+      - pypi: git+https://github.com/Applied-Dynamics-Lab/experiment-logger?tag=v0.1.0#081de9d6a86ddaf9e0e9524681633b44c324ba66
       - pypi: git+https://github.com/SimbeRobotics/colcon-ansi-colors#f976afc8728ba88cadaf2fc9b072a0ad2da1ab9b
       - pypi: git+https://github.com/brentyi/jaxls.git#5f766d3b09364a96d83497de2325a835d0e23dc4
       - pypi: git+https://github.com/chungmin99/pyroki.git#59aa21ffc766533c66d22ff38dd6717e176f19c8
@@ -2039,11 +2039,11 @@ environments:
       - conda: https://prefix.dev/robostack-humble/linux-64/ros-humble-zstd-vendor-0.15.16-np2py312h2ed9cc7_15.conda
       - conda: https://prefix.dev/robostack-humble/linux-64/ros2-distro-mutex-0.8.0-humble_15.conda
       - pypi: ./
-      - pypi: ./external/adl-python/packages/experiment_logger
       - pypi: ./external/adl-python/packages/haptic_teleop
       - pypi: ./external/adl-python/packages/pyrim
       - pypi: ./external/adl-python/packages/utilities
       - pypi: ./python/fr3_haptic
+      - pypi: git+https://github.com/Applied-Dynamics-Lab/experiment-logger?tag=v0.1.0#081de9d6a86ddaf9e0e9524681633b44c324ba66
       - pypi: git+https://github.com/SimbeRobotics/colcon-ansi-colors#f976afc8728ba88cadaf2fc9b072a0ad2da1ab9b
       - pypi: git+https://github.com/brentyi/jaxls.git#5f766d3b09364a96d83497de2325a835d0e23dc4
       - pypi: git+https://github.com/chungmin99/pyroki.git#59aa21ffc766533c66d22ff38dd6717e176f19c8
@@ -7605,7 +7605,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/pandas?source=compressed-mapping
+  - pkg:pypi/pandas?source=hash-mapping
   size: 14849233
   timestamp: 1774916580467
 - conda: https://conda.anaconda.org/conda-forge/linux-64/pandas-3.1.0-np2py312h91ec553_0.conda
@@ -7928,7 +7928,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/psutil?source=compressed-mapping
+  - pkg:pypi/psutil?source=hash-mapping
   size: 225545
   timestamp: 1769678155334
 - conda: https://conda.anaconda.org/conda-forge/linux-64/pthread-stubs-0.4-h7cc23a3_1004.conda
@@ -8768,7 +8768,7 @@ packages:
   license: Apache-2.0
   license_family: Apache
   purls:
-  - pkg:pypi/tornado?source=compressed-mapping
+  - pkg:pypi/tornado?source=hash-mapping
   size: 859665
   timestamp: 1774358032165
 - conda: https://conda.anaconda.org/conda-forge/linux-64/uncrustify-0.81.0-h5888daf_0.conda
@@ -8794,7 +8794,7 @@ packages:
   license: Apache-2.0
   license_family: Apache
   purls:
-  - pkg:pypi/unicodedata2?source=compressed-mapping
+  - pkg:pypi/unicodedata2?source=hash-mapping
   size: 410641
   timestamp: 1770909099497
 - conda: https://conda.anaconda.org/conda-forge/linux-64/unicodedata2-18.0.0-py312h5cc1888_0.conda
@@ -9720,7 +9720,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/zstandard?source=compressed-mapping
+  - pkg:pypi/zstandard?source=hash-mapping
   size: 467133
   timestamp: 1762512686069
 - conda: https://conda.anaconda.org/conda-forge/linux-64/zstd-1.5.7-hb78ec9c_6.conda
@@ -9933,7 +9933,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/attrs?source=compressed-mapping
+  - pkg:pypi/attrs?source=hash-mapping
   run_exports: {}
   size: 64927
   timestamp: 1773935801332
@@ -10054,7 +10054,7 @@ packages:
   - python >=3.10
   license: BSD-3-Clause
   purls:
-  - pkg:pypi/click?source=compressed-mapping
+  - pkg:pypi/click?source=hash-mapping
   size: 98253
   timestamp: 1775578217828
 - conda: https://conda.anaconda.org/conda-forge/noarch/colcon-argcomplete-0.3.3-pyhd8ed1ab_1.conda
@@ -10742,7 +10742,7 @@ packages:
   license: Apache-2.0
   license_family: APACHE
   purls:
-  - pkg:pypi/importlib-metadata?source=compressed-mapping
+  - pkg:pypi/importlib-metadata?source=hash-mapping
   size: 34387
   timestamp: 1773931568510
 - conda: https://conda.anaconda.org/conda-forge/noarch/importlib_resources-6.5.2-pyhd8ed1ab_0.conda
@@ -10767,7 +10767,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/iniconfig?source=compressed-mapping
+  - pkg:pypi/iniconfig?source=hash-mapping
   size: 13387
   timestamp: 1760831448842
 - conda: https://conda.anaconda.org/conda-forge/noarch/ipykernel-7.2.0-pyha191276_1.conda
@@ -10891,7 +10891,7 @@ packages:
   - python
   license: BSD-3-Clause
   purls:
-  - pkg:pypi/ipython?source=compressed-mapping
+  - pkg:pypi/ipython?source=hash-mapping
   size: 651632
   timestamp: 1777038396606
 - conda: https://conda.anaconda.org/conda-forge/noarch/ipython-9.17.1-pyh53cf698_0.conda
@@ -11123,7 +11123,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/jupyter-client?source=compressed-mapping
+  - pkg:pypi/jupyter-client?source=hash-mapping
   size: 112785
   timestamp: 1767954655912
 - conda: https://conda.anaconda.org/conda-forge/noarch/jupyter_core-5.9.1-pyh6dadd2b_0.conda
@@ -11349,7 +11349,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/markdown?source=compressed-mapping
+  - pkg:pypi/markdown?source=hash-mapping
   size: 85893
   timestamp: 1770694658918
 - conda: https://conda.anaconda.org/conda-forge/noarch/matplotlib-inline-0.2.1-pyhd8ed1ab_0.conda
@@ -11637,7 +11637,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/platformdirs?source=compressed-mapping
+  - pkg:pypi/platformdirs?source=hash-mapping
   size: 25862
   timestamp: 1775741140609
 - conda: https://conda.anaconda.org/conda-forge/noarch/pluggy-1.6.0-pyhf9edf01_1.conda
@@ -11848,7 +11848,7 @@ packages:
   - python >=3.10
   license: BSD-2-Clause
   purls:
-  - pkg:pypi/pygments?source=compressed-mapping
+  - pkg:pypi/pygments?source=hash-mapping
   size: 893031
   timestamp: 1774796815820
 - conda: https://conda.anaconda.org/conda-forge/noarch/pygments-2.21.0-pyhcf101f3_0.conda
@@ -11872,7 +11872,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/pymdown-extensions?source=compressed-mapping
+  - pkg:pypi/pymdown-extensions?source=hash-mapping
   size: 173156
   timestamp: 1774803071462
 - conda: https://conda.anaconda.org/conda-forge/noarch/pyparsing-3.3.2-pyhcf101f3_0.conda
@@ -12428,7 +12428,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/tomli?source=compressed-mapping
+  - pkg:pypi/tomli?source=hash-mapping
   size: 21561
   timestamp: 1774492402955
 - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda
@@ -24820,17 +24820,7 @@ packages:
   size: 2377
   timestamp: 1773552444509
 - pypi: ./
-  name: adl-ros2
-  requires_python: '>=3.10'
-- pypi: ./external/adl-python/packages/experiment_logger
-  name: experiment-logger
-  requires_dist:
-  - numpy
-  - foxglove-sdk
-  - mcap
-  - pandas
-  - matplotlib ; extra == 'plot'
-  - pytest ; extra == 'test'
+  name: franka-client
   requires_python: '>=3.10'
 - pypi: ./external/adl-python/packages/haptic_teleop
   name: haptic-teleop
@@ -24861,6 +24851,17 @@ packages:
   - haptic-teleop
   - experiment-logger
   - pyyaml
+  requires_python: '>=3.10'
+- pypi: git+https://github.com/Applied-Dynamics-Lab/experiment-logger?tag=v0.1.0#081de9d6a86ddaf9e0e9524681633b44c324ba66
+  name: experiment-logger
+  version: 0.1.0
+  requires_dist:
+  - numpy
+  - foxglove-sdk
+  - mcap
+  - pandas
+  - matplotlib ; extra == 'plot'
+  - pytest ; extra == 'test'
   requires_python: '>=3.10'
 - pypi: git+https://github.com/SimbeRobotics/colcon-ansi-colors#f976afc8728ba88cadaf2fc9b072a0ad2da1ab9b
   name: colcon-ansi-colors

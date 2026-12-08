@@ -2,14 +2,14 @@
 # ADL ROS2 Dev Container Helper Functions
 # Source this file from your ~/.bashrc or ~/.zshrc
 
-# Run a command inside the adl_ros2 container with the workspace sourced
+# Run a command inside the franka_client container with the workspace sourced
 adl_exec() {
-    docker exec -it adl_ros2 bash -c "cd /home/ros/ros2_ws/src/adl-ros2 && source /home/ros/ros2_ws/install/setup.bash && $*"
+    docker exec -it franka_client bash -c "cd /home/ros/ros2_ws/src/franka-client && source /home/ros/ros2_ws/install/setup.bash && $*"
 }
 
-# Open an interactive shell in the adl_ros2 container
+# Open an interactive shell in the franka_client container
 adl_shell() {
-    docker exec -it adl_ros2 bash -c "cd /home/ros/ros2_ws/src/adl-ros2 && source /home/ros/ros2_ws/install/setup.bash && bash --login"
+    docker exec -it franka_client bash -c "cd /home/ros/ros2_ws/src/franka-client && source /home/ros/ros2_ws/install/setup.bash && bash --login"
 }
 
 # Rebuild the workspace inside the container

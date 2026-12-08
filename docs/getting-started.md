@@ -145,12 +145,12 @@ Follow the steps to install the project:
 
 1. On your host, clone the project
     ```bash
-    git clone https://github.com/McGill-Applied-Dynamics-Lab/adl-ros2.git
+    git clone https://github.com/Applied-Dynamics-Lab/franka-client.git
     ```
 
 2. Install the environment
     ```bash
-    cd adl-ros2
+    cd franka-client
     pixi install # (1)!
     pixi run setup-colcon 
     ```
@@ -215,7 +215,7 @@ The [Franka Client](franka-client/arm-client.md) page lists the terminal command
 If you wish to to run scripts from Visual Studio Code, look at [VS Code Setup Instructions](). 
 
 
-Explore the other [`examples`](https://github.com/McGill-Applied-Dynamics-Lab/adl-ros2/tree/main/examples):
+Explore the other [`examples`](https://github.com/Applied-Dynamics-Lab/franka-client/tree/main/examples):
 its README lists them by task.
 
 

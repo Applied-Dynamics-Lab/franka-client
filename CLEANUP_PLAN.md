@@ -53,21 +53,23 @@ On `feat/client-api` (contains the rim-delay branch; the `fr3_teleop` test is in
 
 Do both in one go, so links and remotes change once.
 
-- [ ] Settle the name: **franka-client** (chosen) vs `franka_cim` (written in
-      `external/adl-python/CLAUDE.md`). Make both repos agree.
+- [x] Name: **franka-client**. Still to fix: `external/adl-python/CLAUDE.md` calls it `franka_cim`
+      (with the adl-python change in 2b).
 - [x] New organization: **Applied-Dynamics-Lab** (https://github.com/Applied-Dynamics-Lab),
       where adl-python already is: the submodule URL in `.gitmodules` does not change.
-- [ ] Before: merge or push the open branches; tell users the date.
-- [ ] Transfer on GitHub (Settings → Transfer), then rename.
+- [x] Moved and renamed (2026-12-08): https://github.com/Applied-Dynamics-Lab/franka-client;
+      the server too: https://github.com/Applied-Dynamics-Lab/franka-server
+- [ ] Tell the current users (new URL, `git remote set-url`, new docs link)
 - [ ] Give the lab members access in the new org (team access does not move with a transfer).
-- [ ] Update the hard-coded org / repo names (~20 files): `README.md`, `docs/index.md`,
-      `docs/getting-started.md`, `docs/user-guide/installation.md`, `zensical.toml` (site and
-      repo URL), `pixi.toml`, `pyproject.toml`, `.gitmodules`, `.devcontainer/*`, `.vscode/*`,
-      `.github/instructions/*`, a few experiment notes. `grep -rIn "Applied-Dynamics-Lab\|adl-ros2"`
-- [ ] Docs site (GitHub Pages) re-published from the new location
-- [ ] Every clone (lab PCs, franka-pc): `git remote set-url origin <new url>`;
-      `git submodule sync` if the submodule URL changed
-- [ ] Rename the local folder and `CLAUDE.md` / pixi project name
+- [x] Hard-coded org / repo names updated: README, docs, `zensical.toml`, pixi / pyproject
+      project name, CLAUDE.md, `.devcontainer`, `.vscode/tasks.json`, `.github/instructions`, the
+      absolute path in `examples/03_figure_eight.py`. Left as is: dated notes (FINDINGS.md,
+      fr3_haptic PLAN.md), saved notebook outputs, `.vscode/launch.json` (absolute local paths).
+- [ ] Docs site (GitHub Pages) re-published from the new location: check Pages is enabled on
+      the new repo once the docs workflow runs on `main`
+- [ ] Every clone (lab PCs): `git remote set-url origin git@github.com:Applied-Dynamics-Lab/franka-client.git`
+      (done on this PC for franka-client and franka-server)
+- [ ] Rename the local folder (optional; see the table below)
 
 **Impact on current users**
 
@@ -119,14 +121,13 @@ So the core client needs only `experiment_logger` (pure Python: numpy, mcap, fox
         10 commits of history via `git subtree split` from adl-python `d6609e6`, tag `v0.1.0`):
         LICENSE, standalone README, `pyproject` metadata, `.gitignore`, GitHub Actions pytest on
         Python 3.10–3.12. Tests pass in a clean venv with PyPI dependencies (11 passed).
-  - [ ] Create `Applied-Dynamics-Lab/experiment-logger` on GitHub (public, empty), then push:
-        `git remote add origin git@github.com:Applied-Dynamics-Lab/experiment-logger.git &&
-        git push -u origin main --tags` (user)
+  - [x] Published: https://github.com/Applied-Dynamics-Lab/experiment-logger (`main`, `v0.1.0`)
   - [ ] PyPI later if needed (check the name is free)
-  - [ ] This repo: `experiment_logger = { git = "https://github.com/Applied-Dynamics-Lab/experiment-logger", tag = "v0.1.0" }`
-        in the core dependencies, instead of the submodule path
+  - [x] This repo: `experiment_logger = { git = "https://github.com/Applied-Dynamics-Lab/experiment-logger", tag = "v0.1.0" }`
+        in the core dependencies, instead of the submodule path (lock: only that entry changed)
   - [ ] adl-python: depend on the new repo the same way and remove `packages/experiment_logger`
-        (its `pixi.toml` has a path dependency on it today); fix its docs
+        (its `pixi.toml` has a path dependency on it today); fix its docs and the `franka_cim`
+        name. Also: its `feat/rim-delays` branch has an `experiment_logger` change not on `dev`.
 - [ ] Verify that `pixi install -e humble` works with the submodule *not* checked out. The lock
       covers every environment, so a missing path for the `haptic` env may still break it. If it
       does, the haptic dependencies go into a separate manifest (e.g. `python/fr3_haptic/pixi.toml`

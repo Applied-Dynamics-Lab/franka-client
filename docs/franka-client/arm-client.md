@@ -108,7 +108,7 @@ Hold, Snap gizmo to robot and Home.
 
 ### Examples
 
-[`examples/`](https://github.com/McGill-Applied-Dynamics-Lab/adl-ros2/tree/main/examples) has a
+[`examples/`](https://github.com/Applied-Dynamics-Lab/franka-client/tree/main/examples) has a
 script per task; its README says which one to start from.
 
 ## Debugging in VS Code

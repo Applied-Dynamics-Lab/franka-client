@@ -1,5 +1,5 @@
 x-base: &base
-  image: adl_ros2:base
+  image: franka_client:base
   build:
     context: ..
     dockerfile: .devcontainer/Dockerfile
@@ -20,7 +20,7 @@ x-base: &base
   stdin_open: true
 
   volumes:
-    - ../:/home/ros/ros2_ws/src/adl-ros2
+    - ../:/home/ros/ros2_ws/src/franka-client
     - /tmp/.X11-unix:/tmp/.X11-unix
     - $XAUTHORITY:$XAUTHORITY
     - ./limits.conf:/etc/security/limits.conf
@@ -60,10 +60,10 @@ x-base: &base
 services:
   devcontainer:
     <<: *base
-    container_name: adl_ros2
+    container_name: franka_client
   # docs:
   #   <<: *base
-  #   container_name: adl_ros2_docs
+  #   container_name: franka_client_docs
 
   #   command: >
   #     mkdocs serve
@@ -82,7 +82,7 @@ services:
 
   # foxglove:
   #   <<: *base
-  #   container_name: adl_ros2_foxglove
+  #   container_name: franka_client_foxglove
 
   #   command: >
   #     ros2 launch foxglove_bridge foxglove_bridge_launch.xml

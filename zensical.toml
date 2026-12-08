@@ -27,8 +27,8 @@ site_author = "McGill Applied Dynamics Lab"
 # The site_url is the canonical URL for your site. When building online
 # documentation you should set this.
 # Read more: https://zensical.org/docs/setup/basics/#site_url
-site_url = "https://mcgill-applied-dynamics-lab.github.io/adl-ros2/"
-repo_url = "https://github.com/McGill-Applied-Dynamics-Lab/adl-ros2"
+site_url = "https://applied-dynamics-lab.github.io/franka-client/"
+repo_url = "https://github.com/Applied-Dynamics-Lab/franka-client"
 
 # The copyright notice appears in the page footer and can contain an HTML
 # fragment.

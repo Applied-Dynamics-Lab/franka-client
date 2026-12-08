@@ -17,7 +17,7 @@ steps (`kmax.csv`), the session files and `kmax.csv`, and per run `experiment.js
 ## On the laptop
 
 ```bash
-git clone <adl-ros2> && cd adl-ros2 && git checkout feat/rim-delay-experiments
+git clone https://github.com/Applied-Dynamics-Lab/franka-client.git && cd franka-client && git checkout feat/rim-delay-experiments
 git submodule update --init external/adl-python          # the run loader (experiment_logger)
 pixi install -e analysis
 
