@@ -73,6 +73,7 @@ Plain Python packages (no `package.xml`), installed into the pixi env as editabl
 In `python/`:
 
 - **fr3_haptic** — haptic teleoperation of the real FR3 (`haptic` env only); imports `arm_client`/`rclpy`, so it needs the colcon overlay sourced. Entry points: `fr3_teleop` (run), `fr3_plot` (figures of a saved run)
+- **fr3_gym** — the real FR3 as a gymnasium env for sim-trained policies (`humble` env): `FR3Env` (fixed-rate loop, state from one `FrankaRobotState`, safety, `action`/`obs` streams as contact_lab's sim runs) + `Task` plug-ins (`ReachTask`; `PivotTask` next). Plan: [SIM2REAL_PLAN.md](SIM2REAL_PLAN.md). Tests without a robot: `pixi run -e humble test-gym`
 
 External packages, changed in their own repos, not here:
 

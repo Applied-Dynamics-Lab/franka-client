@@ -1,0 +1,66 @@
+# controller: OSC Controller
+# Sim2real of the pivot (SIM2REAL_PLAN.md): osc_controller set up as contact_lab's FingertipOSC
+# (Newton ControllerOperationalSpace): inertia-decoupled, Kp 600 1/s^2 on all 6 axes, null space
+# pulled to Q_READY with stiffness 25 1/s^2, damping 10 1/s.
+# Requires franka-server feat/osc-contact-limit (contact_limit.*, nullspace.posture).
+# Pushed at runtime by the client (ParametersClient.load_param_config), except collision.*
+# (applied on configure only).
+
+control.inertia_decoupling: true
+control.partial_inertia_decoupling: false
+control.coriolis_compensation: true
+
+gains.k_pos_x: 600.0
+gains.k_pos_y: 600.0
+gains.k_pos_z: 600.0
+gains.k_rot_x: 600.0
+gains.k_rot_y: 600.0
+gains.k_rot_z: 600.0
+
+# The sim is critically damped (ratio 1.0). On the FR3, ratio 1.0 can start a 50-60 Hz limit
+# cycle on the torque rate limiter (experiments/benchmarks/osc_controller/FINDINGS.md); 0.7 is the
+# tested setting. Go-to-pose: run both, and ask for training with 0.7 or a ratio range.
+gains.d_pos_x: -1.0
+gains.d_pos_y: -1.0
+gains.d_pos_z: -1.0
+gains.d_rot_x: -1.0
+gains.d_rot_y: -1.0
+gains.d_rot_z: -1.0
+gains.damping_ratio_pos: 0.7
+gains.damping_ratio_rot: 0.7
+
+# -- Feedforward: the policy sends pose targets only --
+feedforward.twist: true
+feedforward.accel: true
+feedforward.wrench: false
+feedforward.timeout_ticks: 100
+
+# -- Nullspace posture: Q_READY, as the sim (not the posture at activation) --
+nullspace.stiffness: 25.0
+nullspace.damping: -1.0  # critical: 2*sqrt(25) = 10 1/s, the sim's value
+nullspace.posture_from_activation: false
+nullspace.posture: [0.0, -0.785398, 0.0, -2.356194, 0.0, 1.570796, 0.785398]
+
+# -- Safety limits --
+limits.max_position_error: 0.05  # (m) >= the policy's max_lead (3 cm)
+limits.max_rotation_error: 0.3  # (rad)
+limits.force_limit: 60.0  # (N) task force clamp
+limits.torque_limit: 15.0  # (Nm)
+limits.delta_tau_max: 1.0  # (Nm/tick) FR3 hardware limit
+
+# -- Contact force limiter: caps the push on O_F_ext_hat_K (sim nominal push < 20 N) --
+contact_limit.enabled: true
+contact_limit.max_force: 25.0
+contact_limit.gain: 20.0
+contact_limit.filter: 0.1
+
+# -- EMA Filters (1.0: no filtering, as the sim) --
+filter.joint_velocity: 1.0
+filter.target_pose: 1.0
+
+log.enabled: true
+log.timing: false
+log.robot_state: false
+log.targets: false
+log.task_space: false
+log.controller_parameters: true

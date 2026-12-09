@@ -1,0 +1,279 @@
+"""`FR3Env`: the real FR3 as a gymnasium environment, at a fixed rate.
+
+    robot = Robot(namespace="fr3")
+    env = FR3Env(robot, ReachTask())
+    obs, info = env.reset()
+    while True:
+        obs, reward, terminated, truncated, info = env.step(policy(obs))
+        if terminated or truncated:
+            break
+    env.close()
+
+`step()` publishes the target, waits for the next tick, then reads the arm from the latest
+``FrankaRobotState`` (one message: joint state, flange pose and wrench estimate of the same
+instant). The reward is always 0: episodes are scored offline from the log.
+
+The controller (``osc_controller``) tracks a point on the hand: the Desk end effector (read
+from ``F_T_EE``), or the fingertip once the server's ``ee_offset`` is set
+(``controller_point_in_flange=tip_in_flange``). The env converts the task's fingertip target to
+a target for that point, with the flange orientation held where it was at reset.
+
+``dry_run=True`` (shadow mode) runs the same loop on the live state without moving, switching or
+publishing anything.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from typing import Any
+
+import gymnasium as gym
+import numpy as np
+from numpy.typing import NDArray
+from scipy.spatial.transform import Rotation
+
+from .clock import FixedRateClock
+from .safety import SafetyLimits, SafetyMonitor
+from .state import DEFAULT_TIP_IN_FLANGE, DEFAULT_WRENCH_SIGN, Snapshot, controller_target, snapshot_from_state
+from .task import Task
+
+
+class EpisodeAborted(RuntimeError):
+    """`step()` after the episode was aborted by a safety check."""
+
+
+def _arm_client_pose(position: NDArray, orientation: Rotation):
+    from arm_client.robot import Pose  # the ROS stack is only imported on the robot
+
+    return Pose(position, orientation)
+
+
+class FR3Env(gym.Env):
+    """The FR3 running one `Task`.
+
+    Args:
+        robot: an ``arm_client.robot.Robot`` (or an object with the same methods, tests).
+        task: the task.
+        controller: controller the episode runs on.
+        tip_in_flange: `(3,)` fingertip centre in the flange frame (measured).
+        controller_point_in_flange: point the controller tracks, in the flange frame; None reads
+            the Desk end effector from ``F_T_EE``.
+        wrench_sign: factor from ``O_F_ext_hat_K`` to the wrench on the hand.
+        limits: client-side safety limits.
+        recording: an ``arm_client.recording.Recording`` (e.g. from ``robot.record()``) to log the
+            ``step`` and ``task`` streams to, or None.
+        dry_run: shadow mode, nothing is commanded.
+        wait_state_timeout: longest wait for a fresh robot state at reset [s].
+        now, sleep: time source and sleep (tests).
+        pose_factory: builds the published pose from `(position, Rotation)` (tests).
+    """
+
+    metadata = {"render_modes": []}
+
+    def __init__(
+        self,
+        robot,
+        task: Task,
+        controller: str = "osc_controller",
+        tip_in_flange=DEFAULT_TIP_IN_FLANGE,
+        controller_point_in_flange=None,
+        wrench_sign: float = DEFAULT_WRENCH_SIGN,
+        limits: SafetyLimits | None = None,
+        recording=None,
+        dry_run: bool = False,
+        wait_state_timeout: float = 1.0,
+        now: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+        pose_factory: Callable[[NDArray, Rotation], Any] = _arm_client_pose,
+    ) -> None:
+        self.robot = robot
+        self.task = task
+        self.controller = controller
+        self.tip_in_flange = np.asarray(tip_in_flange, dtype=float)
+        self.controller_point_in_flange = None if controller_point_in_flange is None else np.asarray(controller_point_in_flange, dtype=float)
+        self.wrench_sign = wrench_sign
+        self.safety = SafetyMonitor(limits)
+        self.recording = recording
+        self.dry_run = dry_run
+        self.wait_state_timeout = wait_state_timeout
+        self._now = now
+        self._sleep = sleep
+        self._pose_factory = pose_factory
+        self.clock = FixedRateClock(1.0 / task.rate, now=now, sleep=sleep)
+
+        self.observation_space = task.observation_space
+        self.action_space = task.action_space
+
+        self.snapshot: Snapshot | None = None
+        self.target: NDArray | None = None
+        self._R_hold: NDArray | None = None
+        self._EE_rotation_in_flange: NDArray | None = None
+        self._point_in_flange: NDArray | None = None
+        self.steps = 0
+        self.abort_reason: str | None = None
+        self._running = False
+
+    # -- state ------------------------------------------------------------------------------------
+
+    def read_state(self) -> Snapshot:
+        """The arm now, from the latest ``FrankaRobotState``."""
+        msg, received = self.robot.franka_robot_state
+        return snapshot_from_state(
+            msg,
+            received,
+            tip_in_flange=self.tip_in_flange,
+            wrench_sign=self.wrench_sign,
+            joint_names=list(self.robot.config.joint_names),
+        )
+
+    def _wait_fresh_state(self, after: float) -> Snapshot:
+        deadline = self._now() + self.wait_state_timeout
+        while True:
+            try:
+                snapshot = self.read_state()
+                if snapshot.received > after:
+                    return snapshot
+            except RuntimeError:
+                pass
+            if self._now() > deadline:
+                raise TimeoutError(f"No FrankaRobotState within {self.wait_state_timeout} s (is franka_robot_state_broadcaster running, hw_type:=real?)")
+            self._sleep(0.001)
+
+    def wait_for_state(self, timeout: float = 2.0) -> Snapshot:
+        """Wait until a ``FrankaRobotState`` arrives (the broadcaster runs only with ``hw_type:=real``)."""
+        old, self.wait_state_timeout = self.wait_state_timeout, timeout
+        try:
+            return self._wait_fresh_state(after=-np.inf)
+        finally:
+            self.wait_state_timeout = old
+
+    @property
+    def t(self) -> float:
+        """Episode time [s]: steps x period (the schedule, not the wall clock)."""
+        return self.steps * self.clock.period
+
+    # -- gym API ----------------------------------------------------------------------------------
+
+    def reset(self, *, seed: int | None = None, options: dict | None = None):
+        """Move to the task's start configuration, switch to the controller, hold, and start the clock."""
+        super().reset(seed=seed)
+        self.abort_reason = None
+        self.steps = 0
+        if not self.dry_run:
+            self.robot.set_target_streaming(False)
+            self.robot.move_to_joints(np.asarray(self.task.start_q, dtype=float))
+            self.robot.controller_switcher_client.switch_controller(self.controller)
+        snapshot = self._wait_fresh_state(after=self._now())
+
+        self._R_hold = snapshot.T_flange[:3, :3].copy()
+        self._EE_rotation_in_flange = snapshot.F_T_EE[:3, :3].copy()
+        self._point_in_flange = snapshot.F_T_EE[:3, 3].copy() if self.controller_point_in_flange is None else self.controller_point_in_flange
+        self.target = np.asarray(self.task.reset(snapshot, options), dtype=float)
+        self.snapshot = snapshot
+        if not self.dry_run:
+            self.robot.set_target_streaming(True)
+            self._publish(self.target)
+        self._running = True
+        self.clock.start()
+        obs = self.task.observe(snapshot, self.target, 0.0)
+        if self.recording is not None:
+            self.recording.log("event", {"label": "reset", "fingertip": snapshot.fingertip})
+        return obs, self._info(snapshot, lateness=0.0, t_sent=0.0)
+
+    def step(self, action):
+        if not self._running:
+            if self.abort_reason is not None:
+                raise EpisodeAborted(f"Episode aborted: {self.abort_reason}; reset() first")
+            raise RuntimeError("reset() before step()")
+        snapshot = self.snapshot
+        t_sent = self.t
+        target = np.asarray(self.task.target(action, snapshot, self.target, t_sent), dtype=float)
+        reason = self.safety.check_target(target, None if self.dry_run else snapshot.fingertip)
+        if reason is None:
+            self.target = target
+            if not self.dry_run:
+                self._publish(target)
+
+        lateness = self.clock.wait()
+        self.steps += 1
+        snapshot = self.read_state()
+        self.snapshot = snapshot
+        reason = reason or self.safety.check_state(snapshot, self._now()) or self.safety.check_timing(lateness, self.clock.period)
+        if reason is not None:
+            self.abort(reason)
+
+        obs = self.task.observe(snapshot, self.target, self.t)
+        terminated = self.abort_reason is not None or self.task.terminated(snapshot, self.t)
+        truncated = not terminated and self.t >= self.task.episode_time - 1e-9
+        self._log(snapshot, action, lateness, t_sent)
+        if terminated or truncated:
+            self._running = False
+        return obs, 0.0, terminated, truncated, self._info(snapshot, lateness, t_sent)
+
+    def abort(self, reason: str) -> None:
+        """Stop commanding: hold the fingertip where it is now, and end the episode."""
+        self.abort_reason = reason
+        self._running = False
+        if self.snapshot is not None:
+            self.target = self.snapshot.fingertip.copy()
+            if not self.dry_run:
+                self._publish(self.target)
+        if self.recording is not None:
+            self.recording.log("event", {"label": "abort", "reason": reason, "t": self.t})
+        print(f"[fr3_gym] episode aborted at t={self.t:.2f} s: {reason}")
+
+    def close(self) -> None:
+        self._running = False
+        if not self.dry_run:
+            self.robot.set_target_streaming(False)
+
+    # -- helpers ----------------------------------------------------------------------------------
+
+    def controller_pose(self, fingertip_target: NDArray) -> tuple[NDArray, Rotation]:
+        """Pose to send so the fingertip goes to `fingertip_target` with the held orientation."""
+        position = controller_target(fingertip_target, self._R_hold, self.tip_in_flange, self._point_in_flange)
+        return position, Rotation.from_matrix(self._R_hold @ self._EE_rotation_in_flange)
+
+    def _publish(self, fingertip_target: NDArray) -> None:
+        position, orientation = self.controller_pose(fingertip_target)
+        self.robot.publish_target(pose=self._pose_factory(position, orientation))
+
+    def _info(self, snapshot: Snapshot, lateness: float, t_sent: float) -> dict[str, Any]:
+        return {
+            "t": self.t,
+            "lateness": lateness,
+            "state_age": self._now() - snapshot.received,
+            "abort": self.abort_reason,
+            "target": self.target.copy(),
+            "fingertip": snapshot.fingertip.copy(),
+            "force_norm": snapshot.force_norm,
+            **self.task.info(snapshot, self.target, t_sent),
+        }
+
+    def _log(self, snapshot: Snapshot, action, lateness: float, t_sent: float) -> None:
+        """One sample per step on ``action`` (what was sent) and ``obs`` (the state that followed).
+
+        Same layout as contact_lab's ``run_episode`` logs, so robot and sim runs load the same way
+        (e.g. ``reach_test.py --compare sim <robot run>``).
+        """
+        if self.recording is None:
+            return
+        sent = {"target": self.target, **self.task.info(snapshot, self.target, t_sent)}
+        if action is not None and np.size(action) > 0:
+            sent["policy_action"] = np.asarray(action, dtype=float)
+        self.recording.log("action", sent)
+        self.recording.log(
+            "obs",
+            {
+                "fingertip": snapshot.fingertip,
+                "joint_q": snapshot.q,
+                "joint_qd": snapshot.dq,
+                "flange_wrench": snapshot.wrench_flange,
+                "force_norm": snapshot.force_norm,
+                "lateness": lateness,
+                "state_age": self._now() - snapshot.received,
+                "state_stamp": snapshot.stamp,
+                "command_success_rate": snapshot.command_success_rate,
+            },
+        )

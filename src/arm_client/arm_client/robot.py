@@ -192,6 +192,9 @@ class Robot:
         self._current_wrench_filtered: dict | None = None
         self._wrench_filter_alpha: float | None = None
         self._tau_ext_current: np.ndarray | None = None
+        # Latest FrankaRobotState and its arrival time (time.monotonic()), see franka_robot_state
+        self._franka_state: FrankaRobotState | None = None
+        self._franka_state_time: float | None = None
 
         self._last_pose_update_time: float | None = None
         self._last_joint_update_time: float | None = None
@@ -533,6 +536,22 @@ class Robot:
         if self._tau_ext_current is None:
             raise RuntimeError("External joint torques not yet received from franka_robot_state_broadcaster.")
         return self._tau_ext_current.copy()
+
+    @property
+    def franka_robot_state(self) -> tuple[FrankaRobotState, float]:
+        """The latest ``FrankaRobotState`` and when it arrived (``time.monotonic()``).
+
+        One message holds a consistent sample of the arm (joint state, ``O_T_EE``,
+        ``O_F_ext_hat_K``, robot mode, ...) at the broadcaster's rate (only with real hardware).
+        Do not modify the message.
+
+        Raises:
+            RuntimeError: If no FrankaRobotState has been received yet.
+        """
+        msg, received = self._franka_state, self._franka_state_time
+        if msg is None or received is None:
+            raise RuntimeError("No FrankaRobotState received yet from franka_robot_state_broadcaster.")
+        return msg, received
 
     @property
     def tau_target(self) -> NDArray:
@@ -917,6 +936,8 @@ class Robot:
             self._target_wrench = {"force": [0.0, 0.0, 0.0], "torque": [0.0, 0.0, 0.0]}
 
     def _callback_robot_state(self, msg: FrankaRobotState) -> None:
+        self._franka_state = msg
+        self._franka_state_time = time.monotonic()
         efforts = msg.tau_ext_hat_filtered.effort
         n = self.nq
         if len(efforts) >= n:

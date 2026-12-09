@@ -1,6 +1,6 @@
 # Sim2Real plan: nonprehensile pivot on the FR3
 
-Status: planning (2026-12-09). Branch `feat/client-api` (franka-client), franka-server `osc_ctrl`.
+Status: implementation started (2026-12-09): `fr3_gym` core + `ReachTask` (stage 1), see §6. Branch `feat/client-api` (franka-client), franka-server `osc_ctrl`.
 Source of the task: adl-python `feat/newton-bristle` (a6a349b, 2026-11-25, WIP), package
 `contact_lab` (`tasks/pivot/{task,learning}.py`, `control.py`) and `projects/nonprehensile/`
 (`TODO.md` "Sim-to-real" lists the same four steps as below). The final policy and training code
@@ -202,3 +202,19 @@ run closed loop on the robot).
 
 Open: where the tracker runs if the mini-PC has no CPU headroom (fallback: compressed depth+color to
 the client PC); tag vs. markerless; whether a future policy observes the block.
+
+## 6. Progress
+
+- 2026-12-09, franka-client `feat/pivot-sim2real`:
+  - `python/fr3_gym`: `FR3Env`, `Snapshot` from `FrankaRobotState` (flange wrench in the flange
+    frame, fingertip from `O_T_EE`·`F_T_EE`⁻¹, works with the Desk EE until `ee_offset` exists),
+    `FixedRateClock`, `SafetyMonitor`, `Task`, `ReachTask` (port of contact_lab's reach programme,
+    parity test skipped until contact_lab imports without Newton). Offline tests with a fake robot.
+  - `Robot.franka_robot_state`: latest `FrankaRobotState` + arrival time.
+  - `experiments/pivot_sim2real/reach.py` (stage 1, `--dry-run` = shadow mode) and `analyze.py`
+    (loop timing, tracking); runs load in `reach_test.py --compare sim <run>`.
+  - `configs/controllers/osc/pivot.yaml`: osc_controller as the sim's FingertipOSC (ζ 0.7, see file).
+- To check on the robot first: `O_F_ext_hat_K` sign (`DEFAULT_WRENCH_SIGN`), `franka_robot_state`
+  rate, fingertip offset.
+- Next: `PivotTask` (needs contact_lab deploy module or a port + parity tests, torch in a pixi
+  `sim2real` feature), server `ee_offset` on `feat/pivot-sim2real`, camera.
