@@ -30,9 +30,7 @@ robot.shutdown()
 
 See [examples/](examples/README.md) for a script per task, and the documentation for the full API.
 
-**Your own experiment:** copy [experiments/_template/](experiments/_template/README.md) (in this repo,
-or into your own repo and run it with `pixi run --manifest-path <franka-client>/pixi.toml -e humble python ...`).
-See [Your own experiment](https://applied-dynamics-lab.github.io/franka-client/franka-client/your-experiment/).
+**Your own experiment:** copy [experiments/_template/](experiments/_template/README.md). See [Your own experiment](https://applied-dynamics-lab.github.io/franka-client/franka-client/your-experiment/).
 
 Everything installs without access to the private adl-python repo, except the `haptic` environment
 (haptic teleoperation with the Inverse3).

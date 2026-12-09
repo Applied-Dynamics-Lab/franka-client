@@ -160,9 +160,8 @@ So the core client needs only `experiment_logger` (pure Python: numpy, mcap, fox
 - [ ] Go through the remaining examples (`00`–`09`) and check them against the current API
 - [ ] Getting-started guide tested by someone new to the robot
 - [x] Docs page **Your own experiment** (`docs/franka-client/your-experiment.md`): in
-      franka-client on a branch, or from your own repo with
-      `pixi run --manifest-path <franka-client>/pixi.toml -e humble python ...` (tested: runs in
-      your folder, sees the overlay); what to commit; analysis without ROS.
+      franka-client on a branch (using it from an external repo dropped: not needed, 2026-12-09);
+      what to commit; analysis without ROS.
 - [x] `experiments/_template/` (`run.py`: parameters at the top, one run per condition,
       summary after each run, session file; `analyze.py`; `.gitignore` for `data/`), tested
       end to end with a stand-in robot (`src/arm_client/test/test_experiment_template.py`)

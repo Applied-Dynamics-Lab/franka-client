@@ -13,11 +13,9 @@ is a working starting point:
 | `analyze.py` | `summarize(run_dir)`: numbers per run. Run it on a session file to compare the runs. No ROS needed. |
 | `.gitignore` | Keeps `data/` (the recorded runs) out of git. |
 
-There are two places to keep it.
+## Start an experiment
 
-## Option 1: in franka-client
-
-Simplest: your experiment lives next to the others, in `experiments/`.
+Experiments live in franka-client, in `experiments/`, on your own branch:
 
 ```bash
 cd franka-client
@@ -26,45 +24,13 @@ cp -r experiments/_template experiments/my_exp
 pixi run -e humble python experiments/my_exp/run.py
 ```
 
-Good for lab experiments that others may rerun, and when you change the client itself along the
-way. Commit the scripts (not the data) on your branch, and open a pull request for what is useful
-to others (a fix, a new `Robot` method).
-
-## Option 2: in your own repo
-
-Your project has its own repo; franka-client stays a separate clone that you only update.
-Your scripts run in franka-client's environment, with `--manifest-path`:
-
-```bash
-git clone https://github.com/Applied-Dynamics-Lab/franka-client.git ~/franka-client
-cd ~/franka-client && pixi install && pixi run setup-colcon && pixi run -e humble build
-
-cd ~/my-project
-cp -r ~/franka-client/experiments/_template my_exp
-pixi run --manifest-path ~/franka-client/pixi.toml -e humble python my_exp/run.py
-```
-
-The script runs in your folder: the runs are written to `my_exp/data/`. An alias saves typing:
-
-```bash
-alias fr3py='pixi run --manifest-path ~/franka-client/pixi.toml -e humble python'
-fr3py my_exp/run.py
-```
-
-`pixi shell --manifest-path ~/franka-client/pixi.toml -e humble` opens a shell with the same
-environment (`python`, `fr3`, `ros2`). In VS Code, select the interpreter
-`~/franka-client/.pixi/envs/humble/bin/python` and see
+`pixi shell -e humble` opens a shell with the environment (`python`, `fr3`, `ros2`). In VS Code,
+select the interpreter `.pixi/envs/humble/bin/python` and see
 [Debugging in VS Code](arm-client.md#debugging-in-vs-code) for the ROS variables.
 
-!!! note "Extra Python packages"
-
-    The environment is franka-client's: a package it does not have cannot be added from your repo.
-    If it is generally useful, add it to franka-client's `pixi.toml` (pull request); otherwise
-    use option 1 on a branch, where you can add it.
-
-Update the client with `git -C ~/franka-client pull && pixi run --manifest-path ~/franka-client/pixi.toml -e humble build`.
-Write down the franka-client commit your runs used (`git -C ~/franka-client rev-parse HEAD`) in
-your notes or `metadata`.
+Commit the scripts (not the data) on your branch, and open a pull request for what is useful to
+others (a fix, a new `Robot` method). A Python package the environment does not have goes in
+`pixi.toml` (`pixi add --pypi <name> --feature humble`).
 
 ## Writing the experiment
 
@@ -103,7 +69,7 @@ at the signals) and `metadata.json` (parameters, notes, git commit). Load a run 
 ```python
 from experiment_logger import load_streams
 
-data = load_streams("my_exp/data/approach_slow")   # {stream: pandas DataFrame}
+data = load_streams("data/approach_slow")   # {stream: pandas DataFrame}
 ee = data["ee_pose"]
 ee[["ts", "pose.position.x", "pose.position.z"]].plot(x="ts")
 ```

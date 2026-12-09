@@ -226,7 +226,7 @@ If you wish to to run scripts from Visual Studio Code, look at [VS Code Setup In
 Explore the other [`examples`](https://github.com/Applied-Dynamics-Lab/franka-client/tree/main/examples):
 its README lists them by task.
 
-To run your own experiment, in franka-client or from your own repo, see
+To run your own experiment, see
 [Your own experiment](franka-client/your-experiment.md).
 
 
