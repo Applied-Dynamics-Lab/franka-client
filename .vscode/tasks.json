@@ -8,10 +8,10 @@
       "args": [
         "exec",
         "-it",
-        "adl_ros2",
+        "franka_client",
         "bash",
         "-c",
-        "source /home/ros/ros2_ws/install/setup.bash && cd /home/ros/ros2_ws/src/adl-ros2 && python ${relativeFile} --no-prompt"
+        "source /home/ros/ros2_ws/install/setup.bash && cd /home/ros/ros2_ws/src/franka-client && python ${relativeFile} --no-prompt"
       ],
       "isBackground": false,
       "presentation": {

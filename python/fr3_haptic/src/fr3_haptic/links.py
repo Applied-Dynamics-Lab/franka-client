@@ -16,16 +16,40 @@ the haptic process measures sample ages with.
 
 from __future__ import annotations
 
+import csv
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 from haptic_teleop import DelayConfig, DelayLine, ModelMailbox, PlantMailbox, RateTicker
 
-__all__ = ["DelayedModelWriter", "DelayedPlant", "DelayedPlantWriter", "Links", "LinksConfig"]
+__all__ = ["DelayedModelWriter", "DelayedPlant", "DelayedPlantWriter", "Links", "LinksConfig", "load_delay_trace"]
 
 PUMP_HZ = 1000.0
+TRACE_5G = Path(__file__).resolve().parents[2] / "data/5G-data.csv"
+
+
+def load_delay_trace(source: str, filters: dict[str, str] | None = None, scale: float = 0.5) -> tuple[float, ...]:
+    """Delays [ms] from a recorded latency trace, times ``scale``.
+
+    Args:
+        source: a CSV with a ``latency`` column [ms], or ``5g`` for the lab's 5G round-trip
+            measurements (``python/fr3_haptic/data/5G-data.csv``: columns ``condition``
+            (5G, 5GE), ``server``, ``location``, ``record_time``).
+        filters: keep only the rows whose columns equal these values, e.g. ``{"condition": "5G"}``.
+        scale: factor on every latency; 0.5 turns a round trip into one link's delay.
+
+    Raises:
+        ValueError: if no row is left.
+    """
+    path = TRACE_5G if source.lower() == "5g" else Path(source).expanduser()
+    with open(path, newline="") as fh:
+        rows = [r for r in csv.DictReader(fh) if all(r.get(k) == v for k, v in (filters or {}).items())]
+    if not rows:
+        raise ValueError(f"no rows in {path} match {filters}")
+    return tuple(scale * float(r["latency"]) for r in rows)
 
 
 @dataclass(kw_only=True)
@@ -39,6 +63,35 @@ class LinksConfig:
     def enabled(self) -> bool:
         return self.feedback.enabled or self.command.enabled
 
+    @property
+    def variable(self) -> bool:
+        """True when the feedback delay varies (jitter or a trace): delivery gaps are then irregular."""
+        f = self.feedback
+        return f.enabled and (f.jitter_ms > 0 or f.trace_ms is not None)
+
+    @staticmethod
+    def describe(cfg: DelayConfig) -> dict | None:
+        """One link's delay for the run metadata: the config, with a trace summarized instead of listed."""
+        if not cfg.enabled:
+            return None
+        d = dict(vars(cfg))
+        trace = d.pop("trace_ms")
+        if trace is not None:
+            t = np.asarray(trace)
+            d["trace"] = {"samples": len(t), "median_ms": float(np.median(t)), "p95_ms": float(np.percentile(t, 95)),
+                          "max_ms": float(t.max())}
+        return d
+
+    @staticmethod
+    def label(cfg: DelayConfig) -> str:
+        """A one-line description of one link's delay."""
+        text = f"{cfg.base_ms:g} ms + {cfg.jitter_dist} jitter {cfg.jitter_ms:g} ms"
+        if cfg.trace_ms is not None:
+            t = np.asarray(cfg.trace_ms)
+            text += (f" + trace ({cfg.trace_mode}, {len(t)} samples, median {np.median(t):.1f} ms, "
+                     f"p95 {np.percentile(t, 95):.1f} ms, max {t.max():.1f} ms)")
+        return f"{text} (seed {cfg.seed})"
+
     def drain_s(self, margin_s: float = 0.1) -> float:
         """How long to wait after setup before the haptic loop starts [s]: the longest feedback
         delay plus ``margin_s``, so a sample gap left by a setup stall has been delivered (and
@@ -47,7 +100,8 @@ class LinksConfig:
         if not f.enabled:
             return 0.0
         spread = f.jitter_ms if f.jitter_dist == "uniform" else 3 * f.jitter_ms
-        return (f.base_ms + spread) * 1e-3 + margin_s
+        trace = max(f.trace_ms) if f.trace_ms else 0.0
+        return (f.base_ms + spread + trace) * 1e-3 + margin_s
 
     def feedback_gaps_s(self, model_update_hz: float, seconds: float) -> tuple[np.ndarray, float]:
         """Simulated gaps between feedback deliveries [s] over ``seconds``, and the fraction of
@@ -64,7 +118,7 @@ class LinksConfig:
             return np.zeros(0), 0.0
         model = f.build()
         sent = np.arange(0.0, seconds, 1.0 / model_update_hz)
-        delays = np.array([model.sample_s() for _ in sent])
+        delays = np.array([model.sample_s(t) for t in sent])
         tick = np.ceil((sent + delays) * PUMP_HZ - 1e-9)  # the pump tick each sample is due on
         order = np.lexsort((sent, tick))
         newest = np.maximum.accumulate(sent[order])  # newest sample sent, among those due by then
@@ -80,9 +134,9 @@ class DelayedPlantWriter:
         self.line = line
         self.mailbox = mailbox
 
-    def write(self, x_i, v_i, lam, t_s: float, rx_s: float | None = None) -> None:
+    def write(self, x_i, v_i, lam, t_s: float, rx_s: float | None = None, energy_in: float = 0.0) -> None:
         rx_s = time.monotonic() if rx_s is None else rx_s
-        self.line.push((np.copy(x_i), np.copy(v_i), np.copy(lam), t_s, rx_s), sent_s=rx_s)
+        self.line.push((np.copy(x_i), np.copy(v_i), np.copy(lam), t_s, rx_s, energy_in), sent_s=rx_s)
 
 
 class DelayedModelWriter:
@@ -109,13 +163,13 @@ class DelayedPlant:
         self.line = line
         self.frozen = False
 
-    def aim(self, x, v) -> None:
+    def aim(self, x, v, energy_in: float | None = None, tick: int = -1) -> None:
         if not self.frozen:
-            self.line.push(("aim", np.copy(x), np.copy(v), None), sent_s=time.monotonic())
+            self.line.push(("aim", np.copy(x), np.copy(v), energy_in, tick), sent_s=time.monotonic())
 
-    def command(self, x, v=None, f_ff=None) -> None:
+    def command(self, x, v=None, f_ff=None, tick: int = -1) -> None:
         if not self.frozen:
-            args = ("command", np.copy(x), None if v is None else np.copy(v), None if f_ff is None else np.copy(f_ff))
+            args = ("command", np.copy(x), None if v is None else np.copy(v), None if f_ff is None else np.copy(f_ff), tick)
             self.line.push(args, sent_s=time.monotonic())
 
     def freeze(self) -> None:
@@ -126,17 +180,20 @@ class DelayedPlant:
     def deliver(self, target) -> None:
         if self.frozen:
             return
-        kind, x, v, f_ff = target
+        kind, x, v, extra, tick = target
         if kind == "aim":
-            self.plant.aim(x, v)
+            if extra is None:
+                self.plant.aim(x, v, tick=tick)
+            else:
+                self.plant.aim(x, v, energy_in=extra, tick=tick)  # the operator end's energy, with the target
         else:
-            self.plant.command(x, v, f_ff)
+            self.plant.command(x, v, extra, tick=tick)
 
 
 @dataclass
 class _Records:
     feedback: list[tuple[float, float, float, float]] = field(default_factory=list)  # rx, delivered, delay, t_s
-    command: list[tuple[float, float, float]] = field(default_factory=list)  # sent, delivered, delay
+    command: list[tuple[float, float, float, int]] = field(default_factory=list)  # sent, delivered, delay, haptic tick
 
 
 class Links:
@@ -164,13 +221,12 @@ class Links:
         return self.plant_writer
 
     def model_sink(self, model_box: ModelMailbox):
-        """What the RIM model loop should write to. Same feedback delay distribution as the samples,
-        independent draws (exact only once the model comes from the same controller tick)."""
+        """What the RIM model loop should write to. The model travels on the feedback link: same
+        delay config and seed as the samples, so a constant (or time-indexed) delay is the same
+        for both; a per-item random draw (jitter, ``iid`` trace) is not."""
         if not self.cfg.feedback.enabled:
             return model_box
-        cfg = self.cfg.feedback
-        seed = None if cfg.seed is None else cfg.seed + 1000  # its own stream of draws
-        self.model_writer = DelayedModelWriter(DelayLine(DelayConfig(**{**cfg.__dict__, "seed": seed}).build()), model_box)
+        self.model_writer = DelayedModelWriter(DelayLine(self.cfg.feedback.build()), model_box)
         return self.model_writer
 
     def command_plant(self, plant):
@@ -186,8 +242,8 @@ class Links:
         if self.plant_writer is not None:
             got = self.plant_writer.line.poll(now)
             if got is not None:
-                (x_i, v_i, lam, t_s, rx_s), _, delay = got
-                self.plant_writer.mailbox.write(x_i, v_i, lam, t_s, rx_s=rx_s, delivered_s=now)
+                (x_i, v_i, lam, t_s, rx_s, energy_in), _, delay = got
+                self.plant_writer.mailbox.write(x_i, v_i, lam, t_s, rx_s=rx_s, delivered_s=now, energy_in=energy_in)
                 self.records.feedback.append((rx_s, now, delay, t_s))
         if self.model_writer is not None:
             got = self.model_writer.line.poll(now)
@@ -198,7 +254,7 @@ class Links:
             if got is not None:
                 target, sent, delay = got
                 self.delayed_plant.deliver(target)
-                self.records.command.append((sent, now, delay))
+                self.records.command.append((sent, now, delay, target[-1]))
 
     def start(self) -> None:
         """Start the delivery thread (only if a link has a delay)."""

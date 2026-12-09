@@ -51,8 +51,8 @@ We welcome contributions! Please see our [contributing guide](developer-guide/co
 ## Support
 
 - 📖 Documentation
-- 🐛 Issues: [GitHub Issues](https://github.com/McGill-Applied-Dynamics-Lab/ADL-ros2/issues)
-<!-- - 💬 Discussions: [GitHub Discussions](https://github.com/McGill-Applied-Dynamics-Lab/ADL-ros2/discussions) -->
+- 🐛 Issues: [GitHub Issues](https://github.com/Applied-Dynamics-Lab/franka-client/issues)
+<!-- - 💬 Discussions: [GitHub Discussions](https://github.com/Applied-Dynamics-Lab/franka-client/discussions) -->
 
 ---
 

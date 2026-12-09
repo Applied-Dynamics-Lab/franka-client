@@ -174,7 +174,25 @@ def test_sample_period_decimates_controller_ticks():
     assert plant.sample[0] == 5
 
 
+def test_record_keeps_every_tick_whatever_the_sample_period():
+    plant, robot = make_plant(sample_period_s=0.02, record=True)
+    for k in range(100):
+        stamp = k * 1_000_000
+        feed(robot, ee=ee_msg(stamp), wrench=wrench_msg(stamp))
+    assert plant.sample[0] == 5 and len(plant.history) == 100
+
+
 # ------------------------------------------------------------------ command side
+
+
+def test_record_keeps_every_target_with_its_haptic_tick():
+    plant, _ = make_plant(record=True)
+    plant.aim(np.array([0.2]), np.array([0.05]), tick=12)
+    plant.command(np.array([0.21]), f_ff=np.array([-4.0]), tick=13)
+    plant.freeze()
+    assert [t[1] for t in plant.targets] == [12, 13, -1]
+    np.testing.assert_allclose(plant.targets[0][2], [0.4, 0.1, 0.2])  # the published position
+    assert plant.targets[0][5] is None and plant.targets[1][5][0] == -4.0
 
 
 def test_aim_holds_free_axes_and_orientation():
@@ -209,6 +227,16 @@ def test_interface_limits_clip_position_and_outward_velocity():
 def test_interface_limits_validated():
     with pytest.raises(ValueError):
         make_plant(interface_limits=(0.5, 0.1))
+
+
+def test_interface_limits_per_axis_in_3d():
+    robot = FakeRobot()
+    plant = FR3Plant(robot, InterfaceFrame(np.eye(3)), HOLD, node=robot.node,
+                     interface_limits=(np.array([0.3, -0.1, 0.1]), np.array([0.5, 0.1, 0.4])))
+    plant.aim(np.array([0.6, 0.0, 0.05]), np.array([0.1, 0.1, -0.1]))
+    cmd = robot.published[-1]
+    np.testing.assert_allclose(cmd["pose"].position, [0.5, 0.0, 0.1])
+    np.testing.assert_allclose(cmd["twist"].linear, [0.0, 0.1, 0.0])  # only the outward components are cut
 
 
 def test_freeze_holds_last_measured_position():
@@ -346,3 +374,13 @@ def test_robot_publish_target_publishes_and_stores(bare_robot):
     msg = bare_robot._target_wrench_publisher.msgs[-1]
     assert (msg.wrench.force.z, msg.wrench.torque.z) == (-2.0, 0.0)
     assert len(bare_robot._target_pose_publisher.msgs) == 1
+
+
+def test_contact_limit_events_are_the_count_rises_after_the_start():
+    plant = FR3Plant.__new__(FR3Plant)  # the event logic only: no robot, no node
+    # latched count of an earlier activation, the reset on activation, then two events (one double)
+    plant.contact_limit_log = [(0.5, 3), (1.0, 0), (5.0, 1), (7.0, 3)]
+    assert plant.contact_limit_events(since_s=2.0) == [5.0, 7.0, 7.0]
+    assert plant.contact_limit_events(since_s=6.0) == [7.0, 7.0]
+    plant.contact_limit_log = [(0.5, 2)]  # only the latched count: no event
+    assert plant.contact_limit_events(since_s=0.0) == []

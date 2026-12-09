@@ -21,12 +21,13 @@ control.coriolis_compensation: true
 # it 5-10x (rate-limited ticks ~1 %), at the cost of a softer x/y hold (x spread 7-12 mm vs 3-6
 # mm while moving). Measured 2026-10-08, torque_debug/ab.npz.
 # The interface-axis gains are overridden per run (coupling methods: kv, dv).
-gains.k_pos_x: 1500.0
-gains.k_pos_y: 1500.0
-gains.k_pos_z: 3500.0
+gains.k_pos_x: 2000.0
+gains.k_pos_y: 2000.0
+gains.k_pos_z: 2000.0
 gains.d_pos_x: -1.0
 gains.d_pos_y: -1.0
 gains.d_pos_z: -1.0
+
 gains.k_rot_x: 85.0
 gains.k_rot_y: 265.0
 gains.k_rot_z: 10.0
@@ -55,7 +56,17 @@ limits.force_limit: 80.0
 limits.torque_limit: 15.0
 limits.delta_tau_max: 1.0
 
+# Contact limits
+contact_limit.enabled: true # "Enable the contact force limiter"
+contact_limit.max_force: 50.0 # Maximum contact force (N): norm of libfranka's external force estimate (O_F_ext_hat_K)
+      
+
 filter.joint_velocity: 1.0
 filter.target_pose: 1.0
 
-log.enabled: false
+log.enabled: true
+log.timing: true
+log.robot_state: false
+log.targets: false
+log.task_space: false
+log.controller_parameters: false

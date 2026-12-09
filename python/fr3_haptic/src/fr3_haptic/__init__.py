@@ -1,6 +1,6 @@
-"""RIM teleoperation package integrated with arm_client."""
+"""Haptic teleoperation of the real FR3, built on ``haptic_teleop`` (adl-python).
 
-from .config import RIMTeleopConfig, load_config_from_yaml
-from .orchestrator import RIMTeleopOrchestrator
-
-__all__ = ["RIMTeleopConfig", "RIMTeleopOrchestrator", "load_config_from_yaml"]
+The entry point is ``fr3_teleop`` (``fr3_haptic.teleop``). Nothing is imported here, so the
+ROS-free submodules (``fr3_haptic.scripted``, ``fr3_haptic.guide``) import without arm_client,
+e.g. in the analysis environment.
+"""

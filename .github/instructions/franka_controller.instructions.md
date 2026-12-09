@@ -6,7 +6,7 @@ applyTo: '**'
 ## System Architecture
 - **Two-repo architecture**:
   - **franka-server (mini PC, real-time)**: ROS 2 control stack and low-level C++ controllers interfacing with libfranka.
-  - **adl-ros2 / arm_client (this repo, high-level Python)**: user-facing API for control, planning, teleoperation, controller switching, and experiment logic.
+  - **franka-client / arm_client (this repo, high-level Python)**: user-facing API for control, planning, teleoperation, controller switching, and experiment logic.
 - **Strict boundary**: keep real-time loops and torque-level controller logic in franka-server; keep orchestration/planning/research workflows in arm_client.
 - **Project purpose**: provide a practical and reproducible FR3 control client for robotics research, RL, and experiment automation.
 

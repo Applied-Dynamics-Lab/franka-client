@@ -14,11 +14,5 @@ ros2 launch foxglove_bridge foxglove_bridge_launch.xml
 ```
 
 ## Teleop
-```
-ros2 run inverse3_ros2 inverse3_node
-```
-
-## Delay Rim
-```
-ros2 launch franka_rim franka_rim.launch.py delay:=5g compensation:=zoh
-```
+Browser teleoperation: `fr3 teleop` ([client API](../franka-client/arm-client.md)).
+Haptic teleoperation with the Inverse3: `fr3_teleop` ([haptic teleop](../franka-client/haptic-teleop.md)).

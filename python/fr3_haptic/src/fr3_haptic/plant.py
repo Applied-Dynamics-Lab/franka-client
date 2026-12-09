@@ -40,8 +40,9 @@ from geometry_msgs.msg import WrenchStamped
 from nav_msgs.msg import Odometry
 from pyrim import DynModel, InterfaceFrame
 from rclpy.executors import SingleThreadedExecutor
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from scipy.spatial.transform import Rotation
+from std_msgs.msg import UInt32
 
 from .adapters import RobotModelAdapter
 
@@ -103,18 +104,31 @@ class FR3Plant:
             controller's own end-effector frame.
         ee_state_topic: ``osc_controller`` EE state topic (``nav_msgs/Odometry``).
         task_wrench_topic: ``osc_controller`` task wrench topic (``WrenchStamped``).
+        contact_limit_topic: ``osc_controller``'s contact force limiter event count (``UInt32``,
+            latched, reset to 0 when the controller is activated), logged in
+            [contact_limit_log][FR3Plant.contact_limit_log]. ``None`` does not subscribe.
         sample_period_s: keep at most one sample per this many seconds of controller time,
             to emulate a slower plant. 0 keeps every controller tick.
         interface_limits: ``(low, high)`` bounds on the commanded interface coordinate [m],
-            applied to every component. ``None`` disables them.
-        record: keep every sample (after decimation) in [history][FR3Plant.history], for logging.
+            a scalar for every component or ``(dim,)`` per component. ``None`` disables them.
+        record: keep every controller tick in [history][FR3Plant.history] (before the decimation
+            to ``sample_period_s``, so the log does not depend on the feedback rate), and every
+            published target in [targets][FR3Plant.targets], for logging.
         node: subscribe on this node, which the caller spins. ``None`` (the default) creates
             the plant's own node and a single-threaded executor thread for it.
+        port: the robot end of a two-port TDPA (`fr3_haptic.port.RobotPort`): observes every
+            controller tick, its input energy goes out with the samples, and [aim][FR3Plant.aim]
+            adds its damping wrench. ``None``: no two-port TDPA.
         mailbox: also publish every kept sample here (a ``haptic_teleop.PlantMailbox``), for a
             haptic loop in another process.
     """
 
-    _MAX_PENDING = 16
+    QUEUE_DEPTH = 5
+    """Subscription queue per topic [messages = ms at 1 kHz]. Keep it short: when the executor is
+    short of throughput on average (2-19 % of ticks lost on 2026-10-23), a deeper queue does not
+    save samples, it delays them — at 50 the proxy-rim run received samples ~45 ms late, an
+    extra feedback delay the plant age does not show. Fix the executor's load instead."""
+    _MAX_PENDING = 16  # unpaired halves kept
 
     def __init__(
         self,
@@ -123,13 +137,16 @@ class FR3Plant:
         hold_pose: Pose | None = None,
         ee_state_topic: str = "/fr3/osc/ee_state",
         task_wrench_topic: str = "/fr3/osc/task_wrench",
+        contact_limit_topic: str | None = None,
         sample_period_s: float = 0.0,
         interface_limits: tuple[float, float] | None = None,
         record: bool = False,
         node=None,
         mailbox=None,
+        port=None,
     ) -> None:
         self._robot = robot
+        self.port = port
         self._frame = frame
         self._hold_pose = None if hold_pose is None else hold_pose.copy()
         self._sample_period_ns = round(float(sample_period_s) * 1e9)
@@ -140,7 +157,13 @@ class FR3Plant:
         self._record = record
         self._mailbox = mailbox
         self.history: list[FR3PlantSample] = []
-        """Every sample, in order, when ``record`` is set."""
+        """Every controller tick, in order, when ``record`` is set."""
+        self.targets: list[tuple[float, int, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]] = []
+        """Every target published, when ``record`` is set: ``(time.monotonic(), haptic tick, position
+        (3,) base frame, x, v, f_ff)``; the tick is the haptic tick the target came from, -1 for a
+        freeze or an unknown one."""
+        self.contact_limit_log: list[tuple[float, int]] = []
+        """Every message on ``contact_limit_topic``: ``(time.monotonic(), event count)``."""
         self.sample: tuple[int, FR3PlantSample] | None = None
         """Latest ``(updates, sample)``, replaced whole; ``None`` before the first one."""
         self.last_target: tuple[int, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None] | None = None
@@ -163,10 +186,19 @@ class FR3Plant:
             self._executor.add_node(node)
             self._spin_thread = threading.Thread(target=self._spin, name="fr3_plant_spin", daemon=True)
         self._node = node
+        qos = QoSProfile(
+            depth=self.QUEUE_DEPTH,
+            reliability=qos_profile_sensor_data.reliability,
+            durability=qos_profile_sensor_data.durability,
+            history=qos_profile_sensor_data.history,
+        )
         self._subs = [
-            node.create_subscription(Odometry, ee_state_topic, self._on_ee_state, qos_profile_sensor_data),
-            node.create_subscription(WrenchStamped, task_wrench_topic, self._on_task_wrench, qos_profile_sensor_data),
+            node.create_subscription(Odometry, ee_state_topic, self._on_ee_state, qos),
+            node.create_subscription(WrenchStamped, task_wrench_topic, self._on_task_wrench, qos),
         ]
+        if contact_limit_topic:
+            latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            self._subs.append(node.create_subscription(UInt32, contact_limit_topic, self._on_contact_limit, latched))
         if self._spin_thread is not None:
             self._spin_thread.start()
 
@@ -192,15 +224,20 @@ class FR3Plant:
         self._hold_pose = pose.copy()
 
     @property
-    def interface_limits(self) -> tuple[float, float] | None:
-        """``(low, high)`` bounds on the commanded interface coordinate [m], or ``None``."""
+    def interface_limits(self) -> tuple[np.ndarray, np.ndarray] | None:
+        """``(low, high)`` bounds on the commanded interface coordinates [m], each ``(dim,)``, or ``None``."""
         return self._limits
 
-    def set_interface_limits(self, limits: tuple[float, float] | None) -> None:
-        """Set ``(low, high)`` bounds on the commanded interface coordinate [m]; ``None`` removes them."""
-        if limits is not None and not limits[0] < limits[1]:
+    def set_interface_limits(self, limits: tuple[np.ndarray | float, np.ndarray | float] | None) -> None:
+        """Set ``(low, high)`` bounds on the commanded interface coordinates [m]: scalars (every
+        axis) or ``(dim,)`` arrays (per axis); ``None`` removes them."""
+        if limits is None:
+            self._limits = None
+            return
+        low, high = (np.broadcast_to(np.asarray(b, dtype=float), (self.dim,)).copy() for b in limits)
+        if not np.all(low < high):
             raise ValueError(f"interface_limits must be (low, high) with low < high, got {limits}")
-        self._limits = None if limits is None else (float(limits[0]), float(limits[1]))
+        self._limits = (low, high)
 
     def wait_for_sample(self, timeout_s: float = 2.0, poll_s: float = 0.005) -> FR3PlantSample:
         """Block until a sample arrives and return it.
@@ -247,16 +284,24 @@ class FR3Plant:
             for pending in (self._pending_ee, self._pending_wrench):
                 for k in [k for k in pending if k < key]:
                     del pending[k]
+            if self.port is not None:  # every controller tick, before decimation
+                f, v = wrench.wrench.force, ee.twist.twist.linear
+                self.port.observe(
+                    self._frame.project(np.array([f.x, f.y, f.z])), self._frame.project(np.array([v.x, v.y, v.z])), key * 1e-9
+                )
 
+            sample = self._make_sample(ee, wrench, key * 1e-9) if self._record else None
+            if sample is not None:
+                self.history.append(sample)
             if not self._keep(key):
                 return
-            sample = self._make_sample(ee, wrench, key * 1e-9)
+            if sample is None:
+                sample = self._make_sample(ee, wrench, key * 1e-9)
             self._updates += 1
             self.sample = (self._updates, sample)
-            if self._record:
-                self.history.append(sample)
             if self._mailbox is not None:
-                self._mailbox.write(sample.x_i, sample.v_i, sample.lam, sample.t_s, sample.rx_s)
+                energy = self.port.energy_in if self.port is not None else 0.0
+                self._mailbox.write(sample.x_i, sample.v_i, sample.lam, sample.t_s, sample.rx_s, energy_in=energy)
 
     _KEEP_TOLERANCE_NS = 500_000  # half a 1 kHz controller tick
 
@@ -307,16 +352,24 @@ class FR3Plant:
 
     # ---------------------------------------------------------------- command side
 
-    def aim(self, x: np.ndarray, v: np.ndarray) -> None:
+    def aim(self, x: np.ndarray, v: np.ndarray, energy_in: float | None = None, tick: int = -1) -> None:
         """Stream the leader state as the coupling target (ZOH, linear, TDPA).
 
         Args:
             x: ``(dim,)`` leader interface position [m].
             v: ``(dim,)`` leader interface velocity [m/s].
+            energy_in: the operator end's input energy, sent with the target (two-port TDPA);
+                with a [port][FR3Plant.port], the target carries its damping wrench.
+            tick: the haptic tick the target came from, for the log.
         """
-        self._publish(x, v, None)
+        f_ff = None
+        if self.port is not None:
+            if energy_in is not None:
+                self.port.receive(energy_in)
+            f_ff = self.port.wrench(time.monotonic())
+        self._publish(x, v, f_ff, tick)
 
-    def command(self, x: np.ndarray, v: np.ndarray | None = None, f_ff: np.ndarray | None = None) -> None:
+    def command(self, x: np.ndarray, v: np.ndarray | None = None, f_ff: np.ndarray | None = None, tick: int = -1) -> None:
         """Stream a proxy state and a feedforward force (RIM, fixed-mass).
 
         Args:
@@ -324,8 +377,9 @@ class FR3Plant:
             v: ``(dim,)`` proxy interface velocity [m/s]; zero if ``None``.
             f_ff: ``(dim,)`` feedforward force on the robot along the interface [N]; not
                 published if ``None`` (the controller zeroes a stale one after its timeout).
+            tick: the haptic tick the target came from, for the log.
         """
-        self._publish(x, np.zeros(self.dim) if v is None else v, f_ff)
+        self._publish(x, np.zeros(self.dim) if v is None else v, f_ff, tick)
 
     @property
     def frozen(self) -> bool:
@@ -353,7 +407,7 @@ class FR3Plant:
         """Forget the frozen target; the next [aim][FR3Plant.aim] / [command][FR3Plant.command] takes over."""
         self._frozen_x = None
 
-    def _publish(self, x: np.ndarray, v: np.ndarray, f_ff: np.ndarray | None) -> None:
+    def _publish(self, x: np.ndarray, v: np.ndarray, f_ff: np.ndarray | None, tick: int = -1) -> None:
         if self._hold_pose is None:
             raise RuntimeError("FR3Plant has no hold pose: call set_hold_pose() before streaming targets")
         x = np.asarray(x, dtype=float)
@@ -370,7 +424,10 @@ class FR3Plant:
         force = None if f_ff is None else self._frame.lift(np.asarray(f_ff, dtype=float))
         self._robot.publish_target(pose=pose, twist=twist, force=force)
         self._targets += 1
-        self.last_target = (self._targets, pose.position.copy(), x.copy(), v, None if f_ff is None else np.asarray(f_ff, dtype=float))
+        f_ff = None if f_ff is None else np.asarray(f_ff, dtype=float)
+        self.last_target = (self._targets, pose.position.copy(), x.copy(), v, f_ff)
+        if self._record:
+            self.targets.append((time.monotonic(), int(tick), pose.position.copy(), x.copy(), v, f_ff))
 
     def _spin(self) -> None:
         try:
@@ -378,6 +435,21 @@ class FR3Plant:
         except Exception:  # noqa: BLE001 - the context is shut down under a spinning executor at exit
             if rclpy.ok():
                 raise
+
+    def _on_contact_limit(self, msg: UInt32) -> None:
+        self.contact_limit_log.append((time.monotonic(), int(msg.data)))
+
+    def contact_limit_events(self, since_s: float) -> list[float]:
+        """``time.monotonic()`` of each contact force limiter event after ``since_s``: each rise of
+        the controller's event count. The first message (a count latched from an earlier
+        activation) and the reset to 0 on activation are not events."""
+        times: list[float] = []
+        prev = None
+        for t, n in self.contact_limit_log:
+            if prev is not None and n > prev and t >= since_s:
+                times += [t] * (n - prev)
+            prev = n
+        return times
 
     def close(self) -> None:
         """Destroy the subscriptions (and the plant's own node), and leave streaming mode."""
@@ -408,6 +480,11 @@ class FR3System:
     def __init__(self, adapter: RobotModelAdapter) -> None:
         self._adapter = adapter
         self._model: DynModel | None = None
+
+    @property
+    def adapter(self) -> RobotModelAdapter:
+        """The adapter the models come from."""
+        return self._adapter
 
     def update(self) -> None:
         """Recompute the model from the latest robot state; keeps the previous one if no state yet."""

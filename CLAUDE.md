@@ -33,13 +33,13 @@ To run a single test file directly:
 pixi run -e humble pytest src/<package>/test/test_foo.py
 ```
 
-Tests for the python-only packages in `python/`: `pixi run -e humble test-py`.
+Tests for the python-only package in `python/` (`fr3_haptic`): `pixi run -e haptic test-py` (the `haptic` env needs access to the private adl-python repo). The `adl-python` packages are tested in their own repo.
 
 ## Architecture
 
 **Two-repository system:**
 - **franka-server** (separate repo, mini-PC): real-time ROS2 C++ controllers, libfranka interface, hardware drivers. Never edit server-side controller logic here.
-- **adl-ros2** (this repo): high-level Python client API for research workflows — control, planning, teleoperation, experiment pipelines.
+- **franka-client** (this repo): high-level Python client API for research workflows — control, planning, teleoperation, experiment pipelines.
 
 **Keep all real-time loops and torque-level logic in franka-server. Keep all orchestration, planning, and research workflow code in arm_client.**
 
@@ -48,6 +48,9 @@ Tests for the python-only packages in `python/`: `pixi run -e humble test-py`.
 | File | Role |
 |------|------|
 | [src/arm_client/arm_client/robot.py](src/arm_client/arm_client/robot.py) | Primary `Robot` class — state I/O, controller switching, trajectory planning/execution, teleop helpers |
+| [src/arm_client/arm_client/cli.py](src/arm_client/arm_client/cli.py) | `fr3` command line |
+| [src/arm_client/arm_client/recording.py](src/arm_client/arm_client/recording.py) | `Recording`: topics → MCAP run via `experiment_logger` |
+| [src/arm_client/arm_client/planning/kinematics.py](src/arm_client/arm_client/planning/kinematics.py) | `FR3Kinematics`: FK, single-pose IK, joint limits (no ROS) |
 | [src/arm_client/arm_client/robot_config.py](src/arm_client/arm_client/robot_config.py) | FR3 defaults: joint names, home config, topics, IK/planner weights/limits |
 | [src/arm_client/arm_client/control/controller_switcher.py](src/arm_client/arm_client/control/controller_switcher.py) | controller_manager service client (load/configure/list/switch) |
 | [src/arm_client/arm_client/control/joint_trajectory_controller_client.py](src/arm_client/arm_client/control/joint_trajectory_controller_client.py) | `FollowJointTrajectory` action and joint trajectory topic publishing |
@@ -62,18 +65,24 @@ Tests for the python-only packages in `python/`: `pixi run -e humble test-py`.
 - **adg_ros2_utils** — general ROS2 utilities
 - **robot_tasks** — task automation and experiment pipelines
 - **robot_arm/franka_rim** — Reduced Interface Model computation for FR3
-- **teleop/teleop** — main teleoperation package
-- **teleop/inverse3_ros2** — Inverse3 haptic device integration
-- **teleop/network_sim** — network simulation for teleoperation
 
-## Python-only Packages in `python/`
+## Python-only Packages
 
 Plain Python packages (no `package.xml`), installed into the pixi env as editable `[pypi-dependencies]` — not built by colcon.
 
-- **pyrim** — ROS-free RIM core: interface frame, `RIMCalculator`, thread-safe `RIMIntegrator`, `RIM` facade
-- **rim_teleop** — RIM bilateral teleoperation for FR3; imports `arm_client`/`rclpy`, so it needs the colcon overlay sourced
+In `python/`:
 
-Put new code in `src/` as a colcon package if it needs ROS resources (msgs, launch, `ament_index` lookups); otherwise in `python/` with a `pyproject.toml` added to `pixi.toml`. Test with `pixi run -e humble test-py`.
+- **fr3_haptic** — haptic teleoperation of the real FR3 (`haptic` env only); imports `arm_client`/`rclpy`, so it needs the colcon overlay sourced. Entry points: `fr3_teleop` (run), `fr3_plot` (figures of a saved run)
+
+External packages, changed in their own repos, not here:
+
+- **experiment_logger** — run logging and loading; public repo `Applied-Dynamics-Lab/experiment-logger`, pinned by tag in the core dependencies (every env)
+- From the private `Applied-Dynamics-Lab/adl-python` repo, pinned by commit (`rev`) in the `haptic` feature only, so the other envs install without access to it. The `external/adl-python` submodule is the same repo, for developing it and for the rim-delays analysis tools; pixi does not install from it.
+  - **pyrim** — ROS-free RIM core: interface frame, `RIMCalculator`, thread-safe `RIMIntegrator`, `RIM` facade
+  - **haptic_teleop** — ROS-free haptic loop process, rendering methods (ZOH, linear, TDPA, proxy), devices
+  - **utilities** — shared helpers
+
+Put new code in `src/` as a colcon package if it needs ROS resources (msgs, launch, `ament_index` lookups); otherwise in `python/` with a `pyproject.toml` added to `pixi.toml`.
 
 ## Controller Strategy
 
@@ -86,17 +95,18 @@ Controller switching is explicit via controller_manager services. `Robot.home()`
 
 **Server-side controllers to be aware of:** `joint_trajectory_controller`, `osc_pd_controller`, `joint_space_controller`, `fr3_pose_controller`, `cartesian_impedance_controller`, `joint_impedance_controller`.
 
-## IK and Planning
+## IK, Planning and Topics
 
-- Use PyRoki + JAX (`jax`, `jaxls`, `jaxlie`, `jax_dataclasses`) as the primary IK/planning stack.
-- Preferred pattern: sequential dense IK with warm-start between waypoints and a similarity/rest cost to prevent joint flips.
-- Always maintain strong pose tracking costs (position + orientation) and joint limit constraints.
-- Seed each trajectory segment with the previous segment's endpoint to maintain joint continuity.
-- Keep endpoint-accuracy safeguards (final-point exact IK solve).
+IK/planning rules (PyRoki + JAX, sequential dense IK) and the `arm_client` topic/service list: [src/arm_client/CLAUDE.md](src/arm_client/CLAUDE.md).
 
 ## Robot API Patterns
 
 - Call `Robot.wait_until_ready()` before commanding motion.
+- `Robot.move_to_joints(q, duration=None)` moves in joint space through `joint_trajectory_controller` (switched to); it refuses targets outside the joint limits. `home()` goes through it.
+- `Robot.fk(q=None)` / `Robot.ik(position | pose, q_seed=None)` use the model only (nothing moves), defaulting to the current state; `ik` raises when unreachable. `arm_client.planning.kinematics.FR3Kinematics` is the same without a robot.
+- `Robot.record(name, notes=, metadata=)` is a context manager recording `joint_states`, `ee_pose`, `ee_wrench`, `target_pose` to `data/runs/<name>/` (`arm_client.recording`); `run.log(stream, values)` adds samples on the same clock. Never overwrites a run.
+- `arm_client.teleop.ViserTeleop(robot)` drives `fr3_pose_controller` from a browser gizmo (pose targets at 30 Hz, deadband, clipped to the workspace box).
+- `fr3` (`arm_client/cli.py`) wraps these for the terminal: `status`, `home`, `move`, `move-joints`, `teleop`, `record`, `controllers`, `switch`, and offline `fk` / `ik`. Motion commands confirm first unless `--yes`.
 - `Robot.move_to()` dispatches based on active controller: joint-space active → IK + joint trajectory; otherwise → Cartesian interpolation + target pose publishing.
 - `Robot.execute_sequence()` for ordered multi-step experiment pipelines (supports trajectories and callables).
 - `Robot.online_planning()` for online IK in teleoperation loops.
@@ -105,59 +115,13 @@ Controller switching is explicit via controller_manager services. `Robot.home()`
 - `Robot.jog(linear, angular)` / `stop_jog()` send a **velocity command** on `target_jog` (only `fr3_pose_controller`, listed in `config.jog_controllers`). Exclusive with the reference: the pose is not republished from `jog()` until the next pose target.
 - With `fr3_pose_controller`, send pose goals once (`set_target` / `move_to`): the controller replans a jerk-limited move (Ruckig) on every new target, limits in `configs/controllers/fr3_pose/`.
 
-## ROS Topics/Services (arm_client)
-
-**Published:** `target_pose` (PoseStamped), `target_joint` (JointState), `target_trajectory` (CartesianTrajectory), `target_wrench` (WrenchStamped), `target_twist` (TwistStamped, feedforward), `target_accel` (AccelStamped, feedforward), `target_jog` (TwistStamped, velocity command)
-
-**Subscribed:** `current_pose` (PoseStamped), `joint_states` (JointState), `/fr3/franka_robot_state_broadcaster/external_wrench_in_base_frame` (WrenchStamped)
-
-**Services:** `controller_manager/{load,configure,list,switch}_controller`
-
-**Action:** `joint_trajectory_controller/follow_joint_trajectory`
-
 ## Data Logging
 
 Do not assume synchronized sample counts between pose and joint streams. Always use explicit per-stream timestamps when computing derivatives, delays, or tracking error.
 
-## RIM Haptic Teleoperation (`rim_teleop` + `pyrim`)
+## Haptic Teleoperation (`fr3_haptic`)
 
-### What it does
-Implements real-time bilateral haptic teleoperation on the real FR3 via a Reduced Interface Model (RIM). The RIM acts as a physically consistent 1 kHz inertial proxy between the Haply Inverse3 haptic device and the 50 Hz robot controller, resolving unilateral contacts (e.g., table) locally at haptic rate without waiting for the control loop.
-
-### Three-loop architecture
-| Loop | Rate | Thread | Responsibility |
-|------|------|--------|---------------|
-| Haptic | 1 kHz | `_haptic_loop` | Read Inverse3 → `rim.add_leader_state()` → `rim.step()` (semi-implicit Euler + contact projection); send interface force (or measured robot force) to device |
-| RIM | 1 kHz | `_rim_loop` | Logs RIM proxy state and interface force (integration happens in the haptic loop) |
-| Control | 50 Hz | `_control_loop` | Pinocchio dynamics → `rim.update(model)` (`RIMCalculator` + integrator refresh); publish `target_pose` + `target_wrench` to `osc_pd_controller` |
-
-`rim` is a `pyrim.RIM` facade owning an `InterfaceFrame` (geometry: `project`/`lift`/`compose`), a `RIMCalculator`, and a thread-safe `RIMIntegrator`.
-
-### Key files
-| File | Role |
-|------|------|
-| [python/rim_teleop/src/rim_teleop/orchestrator.py](python/rim_teleop/src/rim_teleop/orchestrator.py) | Top-level multi-rate coordinator; owns all threads |
-| [python/pyrim/src/pyrim/rim.py](python/pyrim/src/pyrim/rim.py) | `RIM` facade tying frame, calculator and integrator together |
-| [python/pyrim/src/pyrim/integrator.py](python/pyrim/src/pyrim/integrator.py) | `RIMIntegrator` — thread-safe RIM integrator with unilateral contact projection |
-| [python/pyrim/src/pyrim/calculator.py](python/pyrim/src/pyrim/calculator.py) | `RIMCalculator` — computes `M_eff`, `z_i`, `f_eff` from `DynModel` |
-| [python/rim_teleop/src/rim_teleop/adapters/model_estimator_adapter.py](python/rim_teleop/src/rim_teleop/adapters/model_estimator_adapter.py) | Pinocchio-based dynamics; produces `DynModel` from live robot state |
-| [python/rim_teleop/src/rim_teleop/adapters/teleop_interface_adapter.py](python/rim_teleop/src/rim_teleop/adapters/teleop_interface_adapter.py) | Extracts the interface axis from the 3D Inverse3 device; applies force cap and scale |
-| [python/rim_teleop/configs/rim_teleop_default.yaml](python/rim_teleop/configs/rim_teleop_default.yaml) | All tunable parameters: rates, interface stiffness/damping, contact surface, Inverse3 origin |
-
-### Robot command pattern (OSC)
-The control loop sends two continuous commands via `Robot`:
-- `robot.set_target(position=...)` — RIM proxy position along interface axis; home position on the other two axes
-- `robot.set_target_wrench(force=...)` — feedforward coupling force `−λi` along interface axis (paper eq. 20)
-
-`osc_pd_controller` on franka-server subscribes to `target_pose` and `target_wrench` and applies `τ = J^T(Fcmd − λi)`.
-
-### Sign convention for feedforward
-`rim.get_interface_force()` returns `K*(x_rim − x_leader) + D*(v_rim − v_leader)`. The control loop currently sends `feedforward = rim.lift(-interface_force)` (see `_control_loop` in the orchestrator). If the robot moves away from the surface on contact instead of pressing in, the sign is wrong.
-
-### Key tuning parameters
-- `contact_surface` in the YAML: z-coordinate of the physical surface in the robot base frame — must be set correctly for each experimental setup
-- `stiffness` / `damping` (Ki=1000, Di=90): virtual coupling between haptic device and RIM proxy
-- `force_cap`: maximum force rendered to the Inverse3 device (default 12 N)
+Architecture, key files, safety-relevant ordering and tuning: [python/fr3_haptic/CLAUDE.md](python/fr3_haptic/CLAUDE.md).
 
 ## Development Conventions
 
