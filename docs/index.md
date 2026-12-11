@@ -28,10 +28,10 @@ The controller is divided in two:
 
 
 
-### Packages
+<!-- ### Packages
 Explore the available packages
 
-- **[Package 1](packages/package1.md)**
+- **[Package 1](packages/package1.md)** -->
 
 ## System Requirements
 

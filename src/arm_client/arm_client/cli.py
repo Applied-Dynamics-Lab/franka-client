@@ -12,6 +12,7 @@
 
     fr3 fk 0 -45 0 -135 0 90 45 --deg   end-effector pose at these joints (no robot needed)
     fr3 ik 0.4 0.0 0.3 --rpy 180 0 0    joints that reach this pose (no robot needed)
+    fr3 camera [--source usb|ros]       camera preview: frames, rate, latency (no robot needed)
 
 Motion commands print the target and wait for Enter; ``--yes`` skips that.
 ``fr3 <command> --help`` lists each command's options.
@@ -190,6 +191,55 @@ def cmd_fk(args, robot=None) -> int:
     return 0
 
 
+def cmd_camera(args, robot=None) -> int:
+    import os
+    import time
+
+    from arm_client.perception import Camera, CameraConfig, make_source
+
+    try:
+        config = CameraConfig.from_yaml(args.config, source=args.source)
+        camera = Camera(make_source(config))
+        camera.start()
+    except (OSError, ValueError, RuntimeError) as e:
+        print(f"fr3 camera: {e}", file=sys.stderr)
+        return 1
+    show = not args.no_window and bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    if show:
+        import cv2
+    print(f"camera source: {config.source} ({'window, q/Esc to quit' if show else 'no window, Ctrl-C to quit'})")
+    start = last_print = time.monotonic()
+    try:
+        sample = camera.wait_until_ready(timeout=args.timeout)
+        intr = sample.frame.intrinsics
+        print(f"{intr.width}x{intr.height}, fx {intr.fx:.1f} fy {intr.fy:.1f} cx {intr.cx:.1f} cy {intr.cy:.1f}")
+        while args.seconds is None or time.monotonic() - start < args.seconds:
+            now = time.monotonic()
+            if now - last_print >= 1.0:
+                print(camera.stats().summary())
+                last_print = now
+            if show:
+                sample = camera.latest()
+                image = sample.frame.image.copy()
+                cv2.putText(image, camera.stats().summary().split(", dropped")[0], (10, 24),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+                cv2.imshow("fr3 camera", image)
+                if cv2.waitKey(15) & 0xFF in (ord("q"), 27):
+                    break
+            else:
+                time.sleep(0.05)
+    except TimeoutError as e:
+        print(f"fr3 camera: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        pass
+    finally:
+        camera.stop()
+        if show:
+            cv2.destroyAllWindows()
+    return 0
+
+
 def cmd_ik(args, robot=None) -> int:
     from arm_client.planning.kinematics import FR3Kinematics
     from arm_client.robot_config import FR3Config
@@ -209,7 +259,7 @@ def cmd_ik(args, robot=None) -> int:
 # -- parser -----------------------------------------------------------------------------------
 
 # Commands that do not need the robot
-OFFLINE = {"fk", "ik"}
+OFFLINE = {"fk", "ik", "camera"}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -268,6 +318,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--rpy", type=float, nargs=3, metavar=("R", "P", "Y"), help="orientation [deg]; default: home's")
     p.add_argument("--seed", type=float, nargs=7, help="joints to start from (default: home)")
     p.add_argument("--deg", action="store_true", help="--seed and the result in degrees")
+
+    p = add("camera", cmd_camera, "Camera preview: frames, rate and latency (no robot needed)")
+    p.add_argument("--source", choices=["usb", "ros"], default=None, help="frame source (default: the config's)")
+    p.add_argument("--config", default=None, help="camera config (default: configs/perception/camera.yaml)")
+    p.add_argument("--seconds", type=float, default=None, help="stop after this long (default: q / Ctrl-C)")
+    p.add_argument("--timeout", type=float, default=5.0, help="wait this long for the first frame [s]")
+    p.add_argument("--no-window", action="store_true", help="print the stats only (e.g. over ssh)")
     return parser
 
 

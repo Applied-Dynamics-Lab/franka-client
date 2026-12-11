@@ -1,0 +1,21 @@
+# Camera for the block tracker (arm_client.perception), see SIM2REAL_PLAN.md §2.
+# source: where frames come from, the processing is always on the client.
+#   usb: RealSense plugged into this computer (pyrealsense2): no network, lowest latency.
+#   ros: realsense2_camera running elsewhere (mini-PC), color JPEG + camera_info topics.
+# `fr3 camera --source ros` overrides it for one run.
+source: usb
+
+usb:
+  serial: null            # null: first RealSense found
+  width: 640
+  height: 480
+  fps: 30                 # D435f color: 30 or 60 at 640x480
+  exposure: null          # null: auto; else rs.option.exposure (short = less motion blur)
+  auto_exposure_priority: false   # false: keep the frame rate fixed in low light
+
+ros:
+  # realsense2_camera (humble) default names: /camera/camera/color/...
+  image_topic: /camera/camera/color/image_raw/compressed
+  info_topic: /camera/camera/color/camera_info
+  compressed: true        # false: subscribe to the raw Image on image_topic (~220 Mbit/s at 640x480/30)
+  node_name: fr3_camera

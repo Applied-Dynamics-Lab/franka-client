@@ -54,12 +54,10 @@ the server is already installed on the mini PC. If it's not the case follow the
     </figure>
 
 3. Configure the ssh connection to the *Franka PC*
-    <!-- TODO: Update username -->
-
     1. Test that ssh works
     ```bash
-    ssh csirois@192.168.1.2
-    # pwd: FrankaPC2024
+    ssh franka@192.168.1.2
+    # pwd: franka
     ```
 
     2. Add ssh to your configs
@@ -69,7 +67,7 @@ the server is already installed on the mini PC. If it's not the case follow the
             ```bash
             Host franka-pc
                 HostName 192.168.1.2
-                User csirois
+                User franka
                 IdentityFile ~/.ssh/id_ed25519  # (1)!
                 ForwardX11 yes
                 ForwardX11Trusted yes
@@ -103,20 +101,23 @@ the server is already installed on the mini PC. If it's not the case follow the
     - **On the *Franka PC***
         - Open a session using the monitor connected to the PC
             - User: csirois, pwd: FrankaPC2024
+            - User: franka, pwd: franka
         - In a browser, go to *10.69.54.223*
   
     - **Using SSH on your laptop**
         - SSH to the Franka PC
         ```
+        ssh franka@192.168.1.2
+        # or, if you have the ssh config
         ssh franka-pc
         ```
         - In your browser, open desk [https://localhost:8443/desk/](https://localhost:8443/desk/)
   <!-- TODO: #47 [docs] Add securit risk screenshots -->
 
-3. Unlock the joints
+1. Unlock the joints
 <!-- TODO: #46 Add picture -->
 
-4. Activate FCI
+1. Activate FCI
 
 admin
 frankaadmin

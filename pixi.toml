@@ -137,6 +137,8 @@ libstdcxx-ng = "*"
 viser = ">=1.0.16, <2"
 websockets = "*"
 gymnasium = ">=1.0, <2"
+# camera on USB for arm_client.perception (the `usb` frame source); the `ros` source needs nothing
+pyrealsense2 = ">=2.55, <3"
 # sim2real: the real FR3 as a gym environment (python/fr3_gym, see SIM2REAL_PLAN.md)
 fr3_gym = { path = "python/fr3_gym", editable = true }
 

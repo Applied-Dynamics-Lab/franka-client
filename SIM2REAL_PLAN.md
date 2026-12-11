@@ -19,9 +19,11 @@ are still being changed by the colleague; this plan fixes the **interface** so b
 | Manipulation point measured once per episode (±5 mm noise in training) | jig at a known pose + fingertip touch-off | client |
 | Episode 8 s, start at `approach_configuration` q0 (in run `config.json`) | `move_to_joints(q0)` via JTC, then switch to OSC | client |
 | Policy: rsl_rl TorchScript `exported/policy.pt` (30 → 3) | `torch.jit.load`, CPU | client |
+| Obs (to add, 2026-12-11): block position and tilt, exact and fresh every policy step | camera (D435f) + AprilTag: 30-60 Hz, tens of ms old, noisy, can drop out | client (`arm_client.perception`) |
 
 Not in sim today, all real: joint friction (zeroed on purpose), wrench noise/bias/latency (sim
-wrench is exact and taken at the fingertip centre), command/obs latency, torque rate limit. Seeds
+wrench is exact and taken at the fingertip centre), command/obs latency, torque rate limit, and
+for the block terms: camera rate, latency, noise and dropouts (occlusion by the fingertip). Seeds
 peaked at 5-120 N push force in sim, so force limiting on the robot is required.
 
 ## 2. Architecture
@@ -33,13 +35,15 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
  │  └ fr3_gym: FR3Env + PivotTask (50 Hz)     │ target_pose│  Λ(Kp e + Kd ė), posture,    │
  │     raw obs ← Robot state (1 kHz q,dq,     │ ─────────► │  contact limit, Δτ lim,      │
  │                   O_F_ext_hat_K, FK)       │            │  error clamp, collision thr. │
- │            ← block pose / tilt (camera)    │ ◄───────── │ joint_states 1 kHz,          │
- │     policy.pt (torch.jit, CPU)             │  state     │ franka_robot_state, ee_state │
- │     next_target (contact_lab.deploy)       │            ├──────────────────────────────┤
- │     SafetyMonitor, robot.record(...)       │ ◄───────── │ realsense2_camera (D435f,USB)│
- └────────────────────────────────────────────┘ block_pose │  └ block_tracker (non-RT     │
-                                                 (+ images │     cores) → block pose,tilt │
-                                                 on demand)└──────────────────────────────┘
+ │            ← block pose / tilt ◄─┐         │ ◄───────── │ joint_states 1 kHz,          │
+ │     policy.pt (torch.jit, CPU)   │         │  state     │ franka_robot_state, ee_state │
+ │     next_target (contact_lab)    │         │            ├──────────────────────────────┤
+ │     SafetyMonitor, robot.record  │         │ ◄───────── │ realsense2_camera (D435f,USB)│
+ │  arm_client.perception: Camera ──┘         │ color JPEG │  color + camera_info only,   │
+ │   source: "ros" (mini-PC driver) or        │ +camera_   │  non-RT cores, no processing │
+ │           "usb" (D435f on the client)      │  info      └──────────────────────────────┘
+ │   → decode → BlockTracker (AprilTag)       │
+ └────────────────────────────────────────────┘
 ```
 
 - **Policy on the client, OSC on the server.** The policy is 50 Hz orchestration, the torque law is
@@ -69,34 +73,46 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
   - Real-robot differences kept explicit: one env (no vectorization), `reset()` may wait for an
     operator (block placed) via `options`, `info` carries timing and abort reason.
   Experiment scripts in `experiments/pivot_sim2real/` from `_template` (one per stage).
-- **Camera (RealSense D435f, USB on the mini-PC), block position and tilt.** The USB cable fixes
-  the driver on the mini-PC; everything there must stay off the 1 kHz control loop:
-  - **Split:** driver (`realsense2_camera`, an optional `camera:=true` launch argument) in
-    franka-server, as a hardware driver; the processing node `block_tracker` is research code →
-    franka-client colcon package `src/block_perception` (it needs ROS msgs/launch), **run on the
-    mini-PC** so only a small pose message crosses the network (raw color+depth at 640×480/30 Hz is
-    ~370 Mbit/s). Both run in their own container/process pinned to non-RT cores (`taskset`/
-    `cpuset`), lower priority than `ros2_control_node`; acceptance = no change in control-loop
-    timing (libfranka `control_command_success_rate`, `tau_rate_limited_pct`) with the camera on.
-  - **Output:** `/fr3/perception/block_pose` (PoseStamped, base frame) + tilt, pivot-edge slip and a
-    confidence/visible flag (small custom msg in `arm_interfaces`, or PoseStamped + a Float64 array).
-    Stamped with the camera capture time (the mini-PC clock = robot driver clock); client↔mini-PC
-    clock sync (chrony) needed to compare stamps across machines.
-  - **Method (first version):** AprilTag on the block's side (±x) face, camera looking along x so the
-    pivot rotation (about the pivot edge, along x) is in the image plane and the fingertip (on the −y
-    face) does not occlude it. Depth/plane fit or a learned detector later if tags are not enough.
+- **Camera (RealSense D435f), block position and tilt: processed on the client** (decided
+  2026-12-11). Block position and tilt are **policy inputs**, so the camera is on the policy path.
+  - **Split:** all processing is research code in `arm_client.perception` (client). The mini-PC
+    only runs the driver, if the camera is plugged in there: `realsense2_camera` behind an optional
+    `camera:=true` launch argument (franka-server, later), color + `camera_info` only (no depth,
+    no alignment), JPEG through `image_transport` (`.../image_raw/compressed`, ~10-30 Mbit/s vs.
+    ~370 Mbit/s for raw color+depth), in its own process pinned to non-RT cores. Keeps the mini-PC
+    a plain driver host (decision 4) and its CPU for the control loop; trackers can change and run
+    on the client GPU without a deploy; recorded frames can be re-processed offline.
+  - **Frame source, chosen in the config:** `ros` (the mini-PC driver above, compressed or raw
+    `sensor_msgs`) or `usb` (D435f plugged into the client, `pyrealsense2`, no network, no JPEG,
+    lowest latency). Same `Frame` (image, intrinsics, capture stamp) either way, so the detector is
+    written and tested against `usb` at a desk and runs unchanged on `ros`. Synthetic and recorded
+    frames feed the same detector in the tests.
+  - **Threads:** the ROS source has its own node and spin thread (never `Robot`'s single-threaded
+    executor: decoding there would starve the 1 kHz state callbacks); the subscription only keeps
+    the latest message. One `Camera` worker thread decodes and runs the detector on the newest frame
+    (frames that arrive meanwhile are dropped, counted). Readers get the latest result + its age.
+  - **Output:** `BlockEstimate`: block pose in the base frame, tilt, pivot-edge slip, visible flag,
+    capture stamp, and arrival/processed times (`time.monotonic()`, like `Robot.franka_robot_state`).
+    No ROS message for now (the client is the only consumer); publish one later if needed.
+  - **Timing:** latency = capture → result, measured on every frame (USB: the RealSense global
+    timestamp is host time; ROS: the mini-PC stamp, so chrony between the two machines). Expected
+    ~exposure/2 + transfer + (JPEG encode/decode) + detection: tens of ms, i.e. 1-3 policy steps.
+    The policy sees the block terms held from the last frame (30 or 60 Hz vs 50 Hz): rate, latency,
+    noise and dropouts are measured at stage 0b and must be modelled in sim (colleague).
+  - **Method (first version):** AprilTag (36h11, `cv2.aruco`, pose from `solvePnP` IPPE) on the
+    block's side (±x) face, camera looking along x so the pivot rotation (about the pivot edge,
+    along x) is in the image plane and the fingertip (on the −y face) does not occlude it.
+    Depth/plane fit or a learned detector later if tags are not enough.
   - **Extrinsics:** eye-to-hand calibration (tag on the fingertip, robot moved to N poses,
-    `FR3Kinematics` for the hand pose) → `T_base_cam` in `configs/perception/camera.yaml`
-    (franka-client), published as a static TF.
-  - **Uses, in order:** (1) measure the manipulation point at reset (replaces or checks the touch-off;
-    training assumes ±5 mm); (2) ground truth for scoring: tilt, slip, success, so `score()` runs
-    on real runs; (3) reset checks: block placed within tolerance, block back down; (4) only if the
-    colleague trains a policy that observes the block: an obs term, then perception rate (30-90 Hz vs
-    50 Hz policy), latency, noise and dropouts must be modelled in sim. The current 30-dim policy
-    does not need it, so the camera is not on the safety-critical path.
-  - In `fr3_gym`: the raw obs dict gets `block_pose`, `tilt`, `slip`, their stamp and age;
-    `PivotTask` uses them at reset and in `info`; a stale camera only fails the episode if a task
-    declares the term as a policy input.
+    `FR3Kinematics` for the hand pose) → `T_base_cam` in `configs/perception/camera.yaml`.
+  - **Uses:** (1) **policy obs**: block position and tilt every step; (2) measure the manipulation
+    point at reset (replaces or checks the touch-off; training assumes ±5 mm); (3) ground truth for
+    scoring: tilt, slip, success, so `score()` runs on real runs; (4) reset checks: block placed
+    within tolerance, block back down.
+  - In `fr3_gym`: the raw obs dict gets `block_pose`, `tilt`, `slip`, `block_visible`, their
+    capture stamp and age. Since they are policy inputs, the `SafetyMonitor` treats a stale or lost
+    block like stale robot state: hold, then abort the episode (threshold: a few frame periods,
+    tuned at stage 0b, matched to the dropouts modelled in sim).
 - **Logging.** `robot.record()` with extra streams `obs` (30), `action` (3), `target` (3),
   `phase`, `loop_dt`, `policy_ms`, in the same stream names as `contact_lab`'s sim logs so
   `reach_test.py --compare sim <robot run>` and an eval-style compare work on both.
@@ -136,13 +152,22 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
    none and the pivot is slow and contact-rich (stick-slip territory).
 
 ### Perception (camera)
-1. Mount the D435f (fixed, side view along x), USB 3 to the mini-PC; check it enumerates as USB 3.
-2. Server (`feat/pivot-sim2real`): `realsense2_camera` in the image/pixi env, optional launch
-   argument, CPU pinning; measure control-loop timing with the camera streaming.
-3. Client: `src/block_perception` (tag detection → block pose, tilt, slip), extrinsic calibration
-   script, `configs/perception/`; recorded in `robot.record()` streams (images optionally, compressed,
-   for debugging only).
-4. Accuracy check against the touch-off (position) and an inclinometer/known wedges (tilt).
+Client side first (2026-12-11); the server driver comes later.
+1. Client: `arm_client.perception`: `Frame`/`Intrinsics`, frame sources `usb` (`pyrealsense2`) and
+   `ros` (`sensor_msgs` Image/CompressedImage + CameraInfo, own node and thread), `Camera` (worker
+   thread, latest result + age, frame/drop/latency counters), config in `configs/perception/`.
+2. Client: tag detector (`cv2.aruco` AprilTag 36h11 + `solvePnP`) → `BlockTracker`: tag → block
+   pose (tag-on-block offset), tilt about the pivot edge, slip; tests on synthetic rendered tags.
+3. Client: extrinsic calibration script (tag on the fingertip, N robot poses), `T_base_cam` in
+   `configs/perception/camera.yaml`; a live preview (frames + detections, rate, latency).
+4. Client: `fr3_gym` raw obs terms + staleness in `SafetyMonitor`; recorded in `robot.record()`
+   streams (`block` stream always; images optionally, compressed, for re-processing).
+5. Mount the D435f (fixed, side view along x), USB 3 (check it enumerates as USB 3).
+6. Server (later, `feat/pivot-sim2real`): `realsense2_camera` in the image/pixi env, optional
+   launch argument, color + compressed only, CPU pinning; measure control-loop timing and the
+   client's `joint_states` rate/jitter with the camera streaming.
+7. Accuracy and timing check (stage 0b): position vs. touch-off, tilt vs. inclinometer/known wedges,
+   capture → result latency and dropout rate for both sources.
 
 ### Client (franka-client)
 1. **State at the right rate.** `Robot(namespace="fr3")` reads `/fr3/joint_states`, the 30 Hz merged
@@ -172,13 +197,16 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
   signal), 1-2 policy-step action latency, OSC damping/stiffness ranges, joint friction, block size
   and manipulation-point offsets, table height if kept variable.
 - The table height question (platform vs. retrain).
+- Block terms in the obs (2026-12-11): which ones (position, tilt, slip?), frame and scaling, and
+  the camera model in training: hold at the camera rate (30/60 Hz), latency of 1-3 policy steps,
+  noise and dropouts from the stage 0b measurements.
 
 ## 4. Stages (each one an experiment script, go/no-go before the next)
 
 | # | Stage | What it validates | Pass criterion (proposal) |
 |---|---|---|---|
 | 0 | Setup and calibration: tip, block, table, point touch-off, wrench bias | geometry in base frame | tip offset ±1 mm, point ±2 mm |
-| 0b | Camera: extrinsics, block pose vs touch-off, tilt vs wedges; control timing with camera on | perception in base frame, no RT impact | position ±3 mm, tilt ±1°, no change in loop timing |
+| 0b | Camera: extrinsics, block pose vs touch-off, tilt vs wedges; latency and dropouts; control timing with camera on | perception in base frame, its timing, no RT impact | position ±3 mm, tilt ±1°, latency and dropout rate measured (sim model), no change in loop timing |
 | 1 | **Go-to-pose (reach) test**: `contact_lab.tasks.reach.reach_programme` on `osc_controller` at 100 Hz targets, compare with `reach_test.py --compare` | OSC match, latency, friction effect | rise time / overshoot within ~20 % of sim; latency measured |
 | 2 | Wrench check: press the tip on a scale / known weights, compare `O_F_ext_hat_K`-derived flange wrench with truth | obs force term | bias < 1 N after zeroing; noise level fed back to DR |
 | 3 | **Scripted pivot open loop** (`ScriptedPivot` replayed through `next_target`) | the physics (friction, block, table) without the policy | block stands up; camera tilt/slip vs sim |
@@ -198,10 +226,13 @@ run closed loop on the robot).
 | 2 | Fingertip EE | `ee_offset` parameter in `osc_controller` |
 | 3 | Force sensing | `O_F_ext_hat_K` estimate for now |
 | 4 | Server branch | `osc_controller` from `feat/osc-contact-limit`; work on `feat/pivot-sim2real` branched off it (2026-12-09, local, not pushed). Merge into server `main`: later, not now. Do not touch the mini-PC code while others use it |
-| 5 | Camera | RealSense D435f on the mini-PC (USB) for block position and tilt; not implemented yet |
+| 5 | Camera | RealSense D435f for block position and tilt |
+| 6 | Camera processing (2026-12-11) | on the client (`arm_client.perception`); frame source `ros` (driver on the mini-PC, compressed color) or `usb` (camera on the client), chosen in the config |
+| 7 | Block in the policy obs (2026-12-11) | yes: block position and tilt are policy inputs; the camera is on the policy path (staleness → abort) |
 
-Open: where the tracker runs if the mini-PC has no CPU headroom (fallback: compressed depth+color to
-the client PC); tag vs. markerless; whether a future policy observes the block.
+Open: where the camera is plugged in for the policy runs (client USB has the lowest latency; the
+mini-PC if the cable/placement requires it); tag vs. markerless; which block terms and how the
+camera is modelled in training.
 
 ## 6. Progress
 
@@ -214,7 +245,17 @@ the client PC); tag vs. markerless; whether a future policy observes the block.
   - `experiments/pivot_sim2real/reach.py` (stage 1, `--dry-run` = shadow mode) and `analyze.py`
     (loop timing, tracking); runs load in `reach_test.py --compare sim <run>`.
   - `configs/controllers/osc/pivot.yaml`: osc_controller as the sim's FingertipOSC (ζ 0.7, see file).
+- 2026-12-11, franka-client `feat/pivot-sim2real`, camera (perception item 1):
+  - `arm_client.perception`: `Frame`/`Intrinsics`, sources `RealSenseSource` (`usb`, pyrealsense2
+    added to the humble env) and `RosImageSource` (`ros`, compressed or raw + CameraInfo, own node
+    and spin thread, decode in the reader), `Camera` (worker thread, detector hook, latest sample +
+    age, rate/latency/drop stats), `CameraConfig` from `configs/perception/camera.yaml`.
+  - `fr3 camera [--source usb|ros] [--no-window]`: live preview + rate/latency, no robot needed.
+  - Tests without a camera (`src/arm_client/test/test_perception.py`, incl. an in-process ROS
+    round trip). Not yet run on a real D435f.
+  - Next: tag detector + `BlockTracker` (item 2), on `usb` at a desk.
 - To check on the robot first: `O_F_ext_hat_K` sign (`DEFAULT_WRENCH_SIGN`), `franka_robot_state`
   rate, fingertip offset.
 - Next: `PivotTask` (needs contact_lab deploy module or a port + parity tests, torch in a pixi
-  `sim2real` feature), server `ee_offset` on `feat/pivot-sim2real`, camera.
+  `sim2real` feature), server `ee_offset` on `feat/pivot-sim2real`, camera (tag detector, then
+  extrinsics and the `fr3_gym` block terms).
