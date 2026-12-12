@@ -315,7 +315,8 @@ def test_make_detector_rejects_bad_order_and_unknown_keys():
 
 def test_pipeline_on_blank_frame_returns_empty_features():
     det = detector_from_dict({"stages": [{"type": "aruco_markers"}, {"type": "marker_poses", "marker_size": 0.04}]})
-    with Camera(FakeSource(rate=100.0), detector=det) as camera:      # from test_perception import FakeSource
+    with Camera(BlankSource(), detector=det) as camera:   # test stub: FrameSource whose read() sleeps 10 ms, returns a mid-grey 480×640 Frame
+                                                        # (pytest.ini uses --import-mode=importlib: test_perception's FakeSource is not importable)
         s = camera.wait_until_ready(timeout=2.0)
     assert s.result == {"markers": [], "marker_poses": []}
     assert camera.stats().errors == 0
