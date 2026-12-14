@@ -53,6 +53,17 @@ class _LatestSlot:
             return self._item
 
 
+def plausible_latency(stamp: float, now: float, max_latency: float = 1.0) -> float:
+    """``now - stamp`` [s] if it is in ``[0, max_latency]``, else NaN.
+
+    A capture stamp ahead of the host clock (negative latency, seen with the RealSense global
+    timestamp over USB/IP on WSL2) or far behind it is a clock problem, not a latency: NaN makes
+    `CameraSample.age()` count from the arrival instead of trusting the stamp.
+    """
+    latency = now - stamp
+    return latency if 0.0 <= latency <= max_latency else float("nan")
+
+
 class FrameSource(ABC):
     """A camera stream. Use as a context manager, or `start()` / `stop()`."""
 
@@ -74,6 +85,11 @@ class FrameSource(ABC):
     @property
     def dropped(self) -> int:
         """Frames replaced by a newer one before `read()` got them."""
+        return 0
+
+    @property
+    def clock_rejects(self) -> int:
+        """Frames whose capture stamp gave an impossible latency (see `plausible_latency`)."""
         return 0
 
     def __enter__(self) -> FrameSource:
@@ -167,6 +183,7 @@ class RosImageSource(FrameSource):
         self.compressed = compressed
         self.node_name = node_name
         self._slot = _LatestSlot()
+        self._clock_rejects = 0
         self._intrinsics: Intrinsics | None = None
         self._info_lock = threading.Lock()
         self._node = None
@@ -183,6 +200,10 @@ class RosImageSource(FrameSource):
     @property
     def dropped(self) -> int:
         return self._slot.dropped
+
+    @property
+    def clock_rejects(self) -> int:
+        return self._clock_rejects
 
     @property
     def intrinsics(self) -> Intrinsics | None:
@@ -242,6 +263,9 @@ class RosImageSource(FrameSource):
         msg, received, wall = item
         image = decode_compressed(msg) if self.compressed else decode_image(msg)
         stamp = stamp_to_sec(msg.header.stamp)
+        latency = plausible_latency(stamp, wall)
+        if np.isnan(latency):
+            self._clock_rejects += 1
         self._seq += 1
         return Frame(
             image=image,
@@ -249,7 +273,7 @@ class RosImageSource(FrameSource):
             stamp=stamp,
             received=received,
             seq=self._seq,
-            latency=wall - stamp,
+            latency=latency,
             frame_id=msg.header.frame_id or "camera_color_optical_frame",
         )
 
@@ -306,6 +330,7 @@ class RealSenseSource(FrameSource):
         self.exposure = exposure
         self.auto_exposure_priority = auto_exposure_priority
         self._slot = _LatestSlot()
+        self._clock_rejects = 0
         self._pipeline = None
         self._intrinsics: Intrinsics | None = None
         self._thread: threading.Thread | None = None
@@ -319,6 +344,10 @@ class RealSenseSource(FrameSource):
     @property
     def dropped(self) -> int:
         return self._slot.dropped
+
+    @property
+    def clock_rejects(self) -> int:
+        return self._clock_rejects
 
     @property
     def intrinsics(self) -> Intrinsics | None:
@@ -371,7 +400,9 @@ class RealSenseSource(FrameSource):
                 received, wall = time.monotonic(), time.time()
                 if color.get_frame_timestamp_domain() == rs.timestamp_domain.global_time:
                     stamp = 1e-3 * color.get_timestamp()
-                    latency = wall - stamp
+                    latency = plausible_latency(stamp, wall)
+                    if np.isnan(latency):
+                        self._clock_rejects += 1
                 else:
                     stamp, latency = wall, float("nan")
                 seq += 1

@@ -10,6 +10,7 @@ import pytest
 from arm_client.perception import (
     Camera,
     CameraConfig,
+    CameraSample,
     Frame,
     FrameSource,
     Intrinsics,
@@ -23,6 +24,7 @@ from arm_client.perception.sources import (
     decode_compressed,
     decode_image,
     intrinsics_from_camera_info,
+    plausible_latency,
 )
 
 INTR = Intrinsics.from_pinhole(600.0, 601.0, 320.0, 240.0, 640, 480)
@@ -211,6 +213,17 @@ def test_age_counts_from_arrival_when_latency_is_unknown():
 
 
 # -- config -------------------------------------------------------------------------------------
+
+
+def test_impossible_latency_becomes_nan():
+    # RealSense global_time over USB/IP on WSL gave stamps ahead of the host clock (negative latency)
+    assert plausible_latency(10.0, 10.02) == pytest.approx(0.02)
+    assert np.isnan(plausible_latency(10.0, 9.95))      # stamp in the future
+    assert np.isnan(plausible_latency(10.0, 12.0))      # over max_latency
+    assert FakeSource().clock_rejects == 0
+    frame = Frame(np.zeros((2, 2), np.uint8), INTR, stamp=10.0, received=100.0, latency=float("nan"))
+    sample = CameraSample(frame=frame, result=None, processed=100.0, detect_time=0.0)
+    assert sample.age(now=100.5) == pytest.approx(0.5)  # counted from arrival
 
 
 def test_repo_config_loads_and_selects_source():
