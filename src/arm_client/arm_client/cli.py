@@ -13,6 +13,7 @@
     fr3 fk 0 -45 0 -135 0 90 45 --deg   end-effector pose at these joints (no robot needed)
     fr3 ik 0.4 0.0 0.3 --rpy 180 0 0    joints that reach this pose (no robot needed)
     fr3 camera [--source usb|ros]       camera preview: frames, rate, latency (no robot needed)
+    fr3 calibrate intrinsics            camera intrinsics from the ChArUco board (no robot needed)
 
 Motion commands print the target and wait for Enter; ``--yes`` skips that.
 ``fr3 <command> --help`` lists each command's options.
@@ -259,6 +260,108 @@ def cmd_ik(args, robot=None) -> int:
 # -- parser -----------------------------------------------------------------------------------
 
 # Commands that do not need the robot
+def _charuco_stage(path=None, calibration=None):
+    """The `charuco` stage of the detector config (configs/perception/detector.yaml)."""
+    import yaml
+
+    from arm_client.perception.calibration import CharucoStage
+    from arm_client.perception.detection import default_detector_path
+
+    with open(path or default_detector_path()) as f:
+        stages = (yaml.safe_load(f) or {}).get("stages") or []
+    entries = [dict(s) for s in stages if s.get("type") == "charuco"]
+    if not entries:
+        raise ValueError(f"no `type: charuco` stage in {path or default_detector_path()}")
+    entry = entries[0]
+    entry.pop("type"), entry.pop("branch", None)
+    return CharucoStage(**entry, calibration=calibration)
+
+
+def cmd_calibrate_intrinsics(args, robot=None) -> int:
+    """Collect distinct ChArUco views from the camera, solve K and distortion, save on request."""
+    import os
+    import time
+
+    import cv2
+
+    from arm_client.perception import Camera, CameraConfig, Pipeline, make_source
+    from arm_client.perception.calibration import CameraCalibration, IntrinsicCalibration
+
+    try:
+        stage = _charuco_stage(args.detector)
+    except (OSError, ValueError, TypeError) as e:
+        print(f"fr3 calibrate: {e}", file=sys.stderr)
+        return 1
+    if args.print_board:
+        cv2.imwrite(args.print_board, stage.board_image())
+        print(f"board written to {args.print_board}; print at 100 % and measure a square")
+        return 0
+    try:
+        config = CameraConfig.from_yaml(args.config, source=args.source)
+        camera = Camera(make_source(config), detector=Pipeline([stage]))
+        camera.start()
+    except (OSError, ValueError, RuntimeError) as e:
+        print(f"fr3 calibrate: {e}", file=sys.stderr)
+        return 1
+    show = not args.no_window and bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    calib = IntrinsicCalibration(min_views=args.views)
+    print(f"move the board (or the camera) through {args.views} different views: near/far, tilted, corners "
+          f"of the image; {'q/Esc' if show else 'Ctrl-C'} to stop")
+    last = None
+    next_offer = 0.0
+    try:
+        camera.wait_until_ready(timeout=args.timeout)
+        while calib.n_views < args.views:
+            sample = camera.wait_for_sample(timeout=1.0, newer_than=last)
+            if sample is None:
+                continue
+            last = sample
+            view = sample.result["board"]
+            if time.monotonic() >= next_offer and calib.add(view):
+                next_offer = time.monotonic() + args.interval
+                print(f"view {calib.n_views}/{args.views}: {len(view.ids)} corners")
+            if show:
+                image = sample.frame.image.copy()
+                if image.ndim == 2:
+                    image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+                if view is not None:
+                    cv2.aruco.drawDetectedCornersCharuco(image, view.corners.reshape(-1, 1, 2), view.ids.reshape(-1, 1))
+                text = f"kept {calib.n_views}/{args.views}" + ("" if view is not None else "  (no board)")
+                cv2.putText(image, text, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+                cv2.imshow("fr3 calibrate intrinsics", image)
+                if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
+                    break
+    except TimeoutError as e:
+        print(f"fr3 calibrate: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        pass
+    finally:
+        camera.stop()
+        if show:
+            cv2.destroyAllWindows()
+    try:
+        result = calib.solve()
+    except ValueError as e:
+        print(f"fr3 calibrate: {e}", file=sys.stderr)
+        return 1
+    np.set_printoptions(precision=4, suppress=True)
+    print(f"rms reprojection error {result.rms:.3f} px over {calib.n_views} views, {result.width}x{result.height}")
+    print(f"K =\n{result.K}\ndist = {result.dist}")
+    try:
+        old = CameraCalibration.load()
+    except (OSError, ValueError):
+        old = CameraCalibration()
+    if not args.yes and input("save to configs/perception/calibration.yaml? [y/N] ").strip().lower() != "y":
+        print("not saved")
+        return 0
+    if old.has_extrinsics:
+        print("warning: T_base_cam was calibrated with the old intrinsics; redo fr3 calibrate hand-eye")
+    result.T_base_cam, result.hand_eye_residual, result.serial = old.T_base_cam, old.hand_eye_residual, old.serial
+    print(f"saved {result.save()}")
+    return 0
+
+
 OFFLINE = {"fk", "ik", "camera"}
 
 
@@ -325,12 +428,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seconds", type=float, default=None, help="stop after this long (default: q / Ctrl-C)")
     p.add_argument("--timeout", type=float, default=5.0, help="wait this long for the first frame [s]")
     p.add_argument("--no-window", action="store_true", help="print the stats only (e.g. over ssh)")
+
+    p = add("calibrate", None, "Calibrate the camera (intrinsics: no robot needed)")
+    what = p.add_subparsers(dest="what", required=True, metavar="what")
+    q = what.add_parser("intrinsics", help="camera matrix and distortion from the ChArUco board")
+    q.set_defaults(func=cmd_calibrate_intrinsics, offline=True)
+    q.add_argument("--views", type=int, default=20, help="distinct board views to collect")
+    q.add_argument("--interval", type=float, default=0.5, help="at most one view per this many seconds")
+    q.add_argument("--source", choices=["usb", "ros"], default=None, help="frame source (default: the config's)")
+    q.add_argument("--config", default=None, help="camera config (default: configs/perception/camera.yaml)")
+    q.add_argument("--detector", default=None, help="detector config (default: configs/perception/detector.yaml)")
+    q.add_argument("--print-board", metavar="PNG", default=None, help="write the board image and exit")
+    q.add_argument("--timeout", type=float, default=5.0, help="wait this long for the first frame [s]")
+    q.add_argument("--no-window", action="store_true", help="no preview window")
+    q.add_argument("-y", "--yes", action="store_true", help="save without asking")
     return parser
 
 
 def main(argv: list[str] | None = None, connect_fn: Callable[[str], object] = connect) -> int:
     args = build_parser().parse_args(argv)
-    if args.command in OFFLINE:
+    if args.command in OFFLINE or getattr(args, "offline", False):
         return args.func(args)
     robot = connect_fn(args.namespace)
     try:

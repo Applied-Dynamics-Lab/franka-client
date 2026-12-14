@@ -130,3 +130,25 @@ def test_offline_commands_do_not_connect(capsys):
     assert "position [0.3069, -0.0000, 0.4869] m" in capsys.readouterr().out
     assert cli.main(["ik", "0.4", "0.1", "0.3"], connect_fn=no_robot) == 0
     assert cli.main(["ik", "2", "0", "0.5"], connect_fn=no_robot) == 1
+
+
+def _no_robot(namespace):
+    raise AssertionError("an offline command connected to the robot")
+
+
+def test_calibrate_intrinsics_prints_the_board_offline(tmp_path):
+    import cv2
+
+    png = tmp_path / "board.png"
+    assert cli.main(["calibrate", "intrinsics", "--print-board", str(png)], connect_fn=_no_robot) == 0
+    board = cv2.imread(str(png), cv2.IMREAD_GRAYSCALE)
+    assert board.shape == (5 * 160, 7 * 160)                       # repo detector.yaml: 7x5 squares
+
+
+def test_calibrate_intrinsics_needs_the_board_sizes(tmp_path, capsys):
+    cfg = tmp_path / "detector.yaml"
+    cfg.write_text("stages:\n  - type: charuco\n    branch: calibration\n    squares: [7, 5]\n"
+                   "    square_size: null\n    marker_size: null\n")
+    assert cli.main(["calibrate", "intrinsics", "--detector", str(cfg), "--print-board", str(tmp_path / "b.png")],
+                    connect_fn=_no_robot) == 1
+    assert "square_size" in capsys.readouterr().err

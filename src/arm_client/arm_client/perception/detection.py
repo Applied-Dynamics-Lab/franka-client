@@ -10,11 +10,18 @@ feature an earlier stage provides, and writes one named feature (``markers`` →
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
 from .frames import Frame
 
 R_co = TypeVar("R_co", covariant=True)
+
+
+def default_detector_path() -> Path:
+    from arm_client import CONFIG_DIR
+
+    return CONFIG_DIR / "perception" / "detector.yaml"
 
 
 @runtime_checkable

@@ -1,0 +1,17 @@
+# Detector pipeline for arm_client.perception (DETECTOR_PLAN.md): stages run top to bottom, each
+# reads the frame or one earlier feature. `type` picks the stage, `branch` (optional) builds it only
+# on request (fr3 calibrate), the other keys are its arguments.
+stages:
+  - type: apriltags                # → markers
+    family: tag36h11
+    decimate: 2.0                  # 1.0: detects ~2x farther, 3x slower (12 ms)
+    threads: 4
+  - type: marker_poses             # markers → marker_poses (T_cam_marker)
+    marker_size: null              # [m] black square edge, measured on the print
+    sizes: {}                      # {id: size [m]}
+  - type: charuco                  # → board (corners, ids, T_cam_board)
+    branch: calibration
+    squares: [7, 5]                # columns, rows: charuco_7x5_A4.pdf
+    square_size: 0.035             # [m] nominal; check the 100 mm bar on the print, scale both if it differs
+    marker_size: 0.0245            # [m]
+    dictionary: DICT_5X5_100       # not 36h11: board ids must not collide with the tracking tags
