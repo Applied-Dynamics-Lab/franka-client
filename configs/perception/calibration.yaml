@@ -1,10 +1,14 @@
 # Camera calibration, written by `fr3 calibrate`; do not edit by hand.
-width: null
-height: null
-K: null
-dist: null
-rms: null
+width: 640
+height: 480
+K:
+- [603.2666290860291, 0.0, 310.89628154474065]
+- [0.0, 604.454885469043, 248.62186522850618]
+- [0.0, 0.0, 1.0]
+dist: [0.0766800213429007, -0.038912872210178306, 0.0018137395061201412, 0.00023643386265474777,
+  0.0]
+rms: 0.40274786083566144
 T_base_cam: null
 hand_eye_residual: null
 serial: null
-date: null
+date: '2026-12-14T15:40:53'
