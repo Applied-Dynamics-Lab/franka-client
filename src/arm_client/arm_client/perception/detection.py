@@ -9,7 +9,7 @@ feature an earlier stage provides, and writes one named feature (``markers`` →
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
@@ -73,3 +73,58 @@ class Pipeline:
             upstream = None if stage.requires is None else features[stage.requires]
             features[stage.provides] = stage(frame, upstream)
         return features
+
+
+def _stage_types() -> dict[str, type]:
+    # imported here: the stage modules import Frame from this package
+    from .calibration import CharucoStage
+    from .markers import AprilTagStage, MarkerPoseStage
+
+    return {"apriltags": AprilTagStage, "marker_poses": MarkerPoseStage, "charuco": CharucoStage}
+
+
+def detector_from_dict(data: dict, branches: Collection[str] = (), calibration=None) -> Pipeline:
+    """A `Pipeline` from ``{"stages": [{"type": ..., "branch": ..., <arguments>}, ...]}``.
+
+    Stages with a `branch` not in `branches` are left out; `calibration` goes to the stages that take it.
+    """
+    import inspect
+
+    extra = set(data) - {"stages"}
+    if extra:
+        raise ValueError(f"detector config: unknown top-level keys {sorted(extra)} (expected `stages`)")
+    types = _stage_types()
+    stages = []
+    for i, entry in enumerate(data.get("stages") or []):
+        entry = dict(entry)
+        name, branch = entry.pop("type", None), entry.pop("branch", None)
+        if name not in types:
+            raise ValueError(f"stage {i}: unknown type {name!r} (known: {sorted(types)})")
+        if branch is not None and branch not in branches:
+            continue
+        cls = types[name]
+        if "calibration" in inspect.signature(cls).parameters:
+            entry["calibration"] = calibration
+        try:
+            stages.append(cls(**entry))
+        except TypeError as e:
+            raise ValueError(f"stage {i} ({name}): {e}") from e
+    return Pipeline(stages)
+
+
+def make_detector(path: str | Path | None = None, branches: Collection[str] = (), calibration="default") -> Pipeline:
+    """The detector of ``configs/perception/detector.yaml`` (or `path`).
+
+    `calibration`: ``"default"`` loads ``configs/perception/calibration.yaml`` when it holds
+    intrinsics; None uses the frames' (factory) intrinsics; or a `CameraCalibration`.
+    """
+    import yaml
+
+    with open(path or default_detector_path()) as f:
+        data = yaml.safe_load(f) or {}
+    if isinstance(calibration, str) and calibration == "default":
+        from .calibration import CameraCalibration
+
+        loaded = CameraCalibration.load()
+        calibration = loaded if loaded.has_intrinsics else None
+    return detector_from_dict(data, branches=branches, calibration=calibration)

@@ -265,17 +265,15 @@ def _charuco_stage(path=None, calibration=None):
     """The `charuco` stage of the detector config (configs/perception/detector.yaml)."""
     import yaml
 
-    from arm_client.perception.calibration import CharucoStage
-    from arm_client.perception.detection import default_detector_path
+    from arm_client.perception.detection import default_detector_path, detector_from_dict
 
     with open(path or default_detector_path()) as f:
         stages = (yaml.safe_load(f) or {}).get("stages") or []
-    entries = [dict(s) for s in stages if s.get("type") == "charuco"]
+    # only the board: the tracking stages need marker sizes and the apriltag library
+    entries = [s for s in stages if s.get("type") == "charuco"]
     if not entries:
         raise ValueError(f"no `type: charuco` stage in {path or default_detector_path()}")
-    entry = entries[0]
-    entry.pop("type"), entry.pop("branch", None)
-    return CharucoStage(**entry, calibration=calibration)
+    return detector_from_dict({"stages": entries[:1]}, branches={"calibration"}, calibration=calibration).stages[0]
 
 
 def cmd_calibrate_intrinsics(args, robot=None) -> int:
