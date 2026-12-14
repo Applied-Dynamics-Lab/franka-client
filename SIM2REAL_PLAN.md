@@ -106,7 +106,7 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
     Depth/plane fit or a learned detector later if tags are not enough.
   - **Extrinsics:** eye-to-hand calibration (tag on the fingertip, robot moved to N poses,
     the robot's FK for the hand pose) → `T_base_cam` in `configs/perception/calibration.yaml`
-    (`fr3 calibrate hand-eye`, ChArUco board on the hand; intrinsics first: `fr3 calibrate intrinsics`).
+    (`fr3 calibrate extrinsics`, ChArUco board on the hand; intrinsics first: `fr3 calibrate intrinsics`).
   - **Uses:** (1) **policy obs**: block position and tilt every step; (2) measure the manipulation
     point at reset (replaces or checks the touch-off; training assumes ±5 mm); (3) ground truth for
     scoring: tilt, slip, success, so `score()` runs on real runs; (4) reset checks: block placed
@@ -162,7 +162,7 @@ Client side first (2026-12-11); the server driver comes later.
    AprilTag 36h11 → marker poses with an ambiguity score; tests on synthetic rendered tags.
    Next: `BlockTracker` stage: tag → block pose (tag-on-block offset), tilt about the pivot edge, slip.
 3. Client: calibration and preview: done (2026-12-14): `fr3 calibrate intrinsics` (ChArUco; D435
-   640x480 calibrated, rms 0.40 px), `fr3 calibrate hand-eye` → `T_base_cam` in
+   640x480 calibrated, rms 0.40 px), `fr3 calibrate extrinsics` → `T_base_cam` in
    `configs/perception/calibration.yaml` (not yet run on the robot); `fr3 camera --detect`.
 4. Client: `fr3_gym` raw obs terms + staleness in `SafetyMonitor`; recorded in `robot.record()`
    streams (`block` stream always; images optionally, compressed, for re-processing).

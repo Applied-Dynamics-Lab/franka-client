@@ -108,7 +108,7 @@ IK/planning rules (PyRoki + JAX, sequential dense IK) and the `arm_client` topic
 - `Robot.fk(q=None)` / `Robot.ik(position | pose, q_seed=None)` use the model only (nothing moves), defaulting to the current state; `ik` raises when unreachable. `arm_client.planning.kinematics.FR3Kinematics` is the same without a robot.
 - `Robot.record(name, notes=, metadata=)` is a context manager recording `joint_states`, `ee_pose`, `ee_wrench`, `target_pose` to `data/runs/<name>/` (`arm_client.recording`); `run.log(stream, values)` adds samples on the same clock. Never overwrites a run.
 - `arm_client.teleop.ViserTeleop(robot)` drives `fr3_pose_controller` from a browser gizmo (pose targets at 30 Hz, deadband, clipped to the workspace box).
-- `fr3` (`arm_client/cli.py`) wraps these for the terminal: `status`, `home`, `move`, `move-joints`, `teleop`, `record`, `controllers`, `switch`, `calibrate hand-eye`, and offline `fk` / `ik` / `camera` (preview, `--source usb|ros`, `--detect`) / `calibrate intrinsics`. Motion commands confirm first unless `--yes`.
+- `fr3` (`arm_client/cli.py`) wraps these for the terminal: `status`, `home`, `move`, `move-joints`, `teleop`, `record`, `controllers`, `switch`, `calibrate extrinsics`, and offline `fk` / `ik` / `camera` (preview, `--source usb|ros`, `--detect`) / `calibrate intrinsics`. Motion commands confirm first unless `--yes`.
 - `Robot.move_to()` dispatches based on active controller: joint-space active → IK + joint trajectory; otherwise → Cartesian interpolation + target pose publishing.
 - `Robot.execute_sequence()` for ordered multi-step experiment pipelines (supports trajectories and callables).
 - `Robot.online_planning()` for online IK in teleoperation loops.

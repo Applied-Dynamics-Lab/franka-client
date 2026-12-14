@@ -15,7 +15,7 @@
     fr3 camera [--source usb|ros]       camera preview: frames, rate, latency (no robot needed)
     fr3 camera --detect                 ... with the AprilTags (and their poses) drawn
     fr3 calibrate intrinsics            camera intrinsics from the ChArUco board (no robot needed)
-    fr3 calibrate hand-eye              camera pose in the robot base frame (board on the hand)
+    fr3 calibrate extrinsics            fixed camera's pose in the robot base frame (board on the hand)
 
 Motion commands print the target and wait for Enter; ``--yes`` skips that.
 ``fr3 <command> --help`` lists each command's options.
@@ -374,7 +374,7 @@ def cmd_calibrate_intrinsics(args, robot=None) -> int:
         print("not saved")
         return 0
     if old.has_extrinsics:
-        print("warning: T_base_cam was calibrated with the old intrinsics; redo fr3 calibrate hand-eye")
+        print("warning: T_base_cam was calibrated with the old intrinsics; redo fr3 calibrate extrinsics")
     result.T_base_cam, result.hand_eye_residual, result.serial = old.T_base_cam, old.hand_eye_residual, old.serial
     print(f"saved {result.save()}")
     return 0
@@ -407,7 +407,7 @@ def _hand_moved(a, b) -> str | None:
     return f"{1e3 * moved:.1f} mm, {turned:.1f} deg" if moved > 1e-3 or turned > 0.5 else None
 
 
-def cmd_calibrate_hand_eye(args, robot) -> int:
+def cmd_calibrate_extrinsics(args, robot) -> int:
     """Board fixed on the hand, camera fixed: at each hand pose (moved by the operator), pair the
     hand pose from the robot model with the board pose from the camera; solve T_base_cam."""
     import time
@@ -560,8 +560,8 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--no-window", action="store_true", help="no preview window")
     q.add_argument("--free-k3", action="store_true", help="also fit k3 (wide-angle lenses; over-fits otherwise)")
     q.add_argument("-y", "--yes", action="store_true", help="save without asking")
-    q = what.add_parser("hand-eye", help="camera pose in the robot base frame (board on the hand; robot needed)")
-    q.set_defaults(func=cmd_calibrate_hand_eye)
+    q = what.add_parser("extrinsics", help="fixed camera's pose in the robot base frame (board on the hand; robot needed)")
+    q.set_defaults(func=cmd_calibrate_extrinsics)
     q.add_argument("--poses", type=int, default=15, help="hand poses to collect (at least 10)")
     q.add_argument("--source", choices=["usb", "ros"], default=None, help="frame source (default: the config's)")
     q.add_argument("--config", default=None, help="camera config (default: configs/perception/camera.yaml)")
