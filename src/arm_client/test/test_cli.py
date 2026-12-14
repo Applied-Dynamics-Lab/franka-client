@@ -152,3 +152,12 @@ def test_calibrate_intrinsics_needs_the_board_sizes(tmp_path, capsys):
     assert cli.main(["calibrate", "intrinsics", "--detector", str(cfg), "--print-board", str(tmp_path / "b.png")],
                     connect_fn=_no_robot) == 1
     assert "square_size" in capsys.readouterr().err
+
+
+def test_calibrate_hand_eye_needs_intrinsics_first(tmp_path, capsys):
+    empty = tmp_path / "calibration.yaml"
+    empty.write_text("K: null\nwidth: null\nheight: null\n")
+    robot = FakeRobot()
+    assert cli.main(["calibrate", "hand-eye", "--calibration", str(empty)], connect_fn=lambda ns: robot) == 1
+    assert "fr3 calibrate intrinsics" in capsys.readouterr().err
+    assert robot.shut_down

@@ -14,6 +14,7 @@
     fr3 ik 0.4 0.0 0.3 --rpy 180 0 0    joints that reach this pose (no robot needed)
     fr3 camera [--source usb|ros]       camera preview: frames, rate, latency (no robot needed)
     fr3 calibrate intrinsics            camera intrinsics from the ChArUco board (no robot needed)
+    fr3 calibrate hand-eye              camera pose in the robot base frame (board on the hand)
 
 Motion commands print the target and wait for Enter; ``--yes`` skips that.
 ``fr3 <command> --help`` lists each command's options.
@@ -362,6 +363,87 @@ def cmd_calibrate_intrinsics(args, robot=None) -> int:
     return 0
 
 
+def _pose_matrix(pose) -> np.ndarray:
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = pose.orientation.as_matrix(), pose.position
+    return T
+
+
+def cmd_calibrate_hand_eye(args, robot) -> int:
+    """Board fixed on the hand, camera fixed: at each hand pose (moved by the operator), pair the
+    hand pose from the robot model with the board pose from the camera; solve T_base_cam."""
+    import time
+
+    from arm_client.perception import Camera, CameraConfig, Pipeline, make_source
+    from arm_client.perception.calibration import CameraCalibration, HandEyeCalibration
+
+    try:
+        calibration = CameraCalibration.load(args.calibration)
+    except (OSError, ValueError) as e:
+        print(f"fr3 calibrate: {e}", file=sys.stderr)
+        return 1
+    if not calibration.has_intrinsics:
+        print("fr3 calibrate: no camera intrinsics yet: run fr3 calibrate intrinsics first", file=sys.stderr)
+        return 1
+    try:
+        stage = _charuco_stage(args.detector, calibration=calibration)
+        camera = Camera(make_source(CameraConfig.from_yaml(args.config, source=args.source)), detector=Pipeline([stage]))
+        camera.start()
+    except (OSError, ValueError, TypeError, RuntimeError) as e:
+        print(f"fr3 calibrate: {e}", file=sys.stderr)
+        return 1
+    he = HandEyeCalibration(min_poses=min(args.poses, 10))
+    print("board fixed on the hand. Move the hand (Desk guiding or `fr3 teleop` in another terminal) to a\n"
+          "new pose, board facing the camera, tilted differently each time; hold still and press Enter.")
+    try:
+        robot.wait_until_ready()
+        camera.wait_until_ready(timeout=args.timeout)
+        while he.n_poses < args.poses:
+            if input(f"pose {he.n_poses + 1}/{args.poses}: Enter to capture, q to stop ").strip().lower() == "q":
+                break
+            first = robot.fk()
+            time.sleep(0.2)
+            second = robot.fk()
+            moved = np.linalg.norm(second.position - first.position)
+            turned = np.rad2deg((second.orientation * first.orientation.inv()).magnitude())
+            if moved > 1e-3 or turned > 0.5:
+                print(f"  the hand moved ({1e3 * moved:.1f} mm, {turned:.1f} deg): hold still, try again")
+                continue
+            # frames that arrived after the hand stopped (arrival clock: the capture stamp is not trusted)
+            after, sample, deadline = time.monotonic(), None, time.monotonic() + 3.0
+            seen = 0
+            while seen < 2 and time.monotonic() < deadline:
+                sample = camera.wait_for_sample(timeout=1.0, newer_than=sample)
+                if sample is not None and sample.frame.received > after:
+                    seen += 1
+            view = sample.result["board"] if seen == 2 else None
+            if view is None or view.T_cam_board is None:
+                print("  board not seen: turn it towards the camera, try again")
+                continue
+            he.add(_pose_matrix(second), view.T_cam_board)
+            print(f"  kept: {len(view.ids)} corners, board at {np.round(view.T_cam_board[:3, 3], 3)} m from the camera")
+    except (TimeoutError, KeyboardInterrupt) as e:
+        if isinstance(e, TimeoutError):
+            print(f"fr3 calibrate: {e}", file=sys.stderr)
+            return 1
+    finally:
+        camera.stop()
+    try:
+        T_base_cam, residual = he.solve()
+    except ValueError as e:
+        print(f"fr3 calibrate: {e}", file=sys.stderr)
+        return 1
+    np.set_printoptions(precision=4, suppress=True)
+    print(f"T_base_cam =\n{T_base_cam}\nresidual: {residual['position_mm']:.1f} mm, {residual['rotation_deg']:.2f} deg "
+          f"over {he.n_poses} poses")
+    if not args.yes and input("save to the calibration file? [y/N] ").strip().lower() != "y":
+        print("not saved")
+        return 0
+    calibration.T_base_cam, calibration.hand_eye_residual = T_base_cam, residual
+    print(f"saved {calibration.save(args.calibration)}")
+    return 0
+
+
 OFFLINE = {"fk", "ik", "camera"}
 
 
@@ -442,6 +524,15 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--timeout", type=float, default=5.0, help="wait this long for the first frame [s]")
     q.add_argument("--no-window", action="store_true", help="no preview window")
     q.add_argument("--free-k3", action="store_true", help="also fit k3 (wide-angle lenses; over-fits otherwise)")
+    q.add_argument("-y", "--yes", action="store_true", help="save without asking")
+    q = what.add_parser("hand-eye", help="camera pose in the robot base frame (board on the hand; robot needed)")
+    q.set_defaults(func=cmd_calibrate_hand_eye)
+    q.add_argument("--poses", type=int, default=15, help="hand poses to collect (at least 10)")
+    q.add_argument("--source", choices=["usb", "ros"], default=None, help="frame source (default: the config's)")
+    q.add_argument("--config", default=None, help="camera config (default: configs/perception/camera.yaml)")
+    q.add_argument("--detector", default=None, help="detector config (default: configs/perception/detector.yaml)")
+    q.add_argument("--calibration", default=None, help="calibration file (default: configs/perception/calibration.yaml)")
+    q.add_argument("--timeout", type=float, default=5.0, help="wait this long for the first frame [s]")
     q.add_argument("-y", "--yes", action="store_true", help="save without asking")
     return parser
 
