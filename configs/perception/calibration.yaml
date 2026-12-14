@@ -1,0 +1,10 @@
+# Camera calibration, written by `fr3 calibrate`; do not edit by hand.
+width: null
+height: null
+K: null
+dist: null
+rms: null
+T_base_cam: null
+hand_eye_residual: null
+serial: null
+date: null
