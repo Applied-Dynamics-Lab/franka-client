@@ -9,7 +9,7 @@
 
 from .camera import Camera, CameraSample, CameraStats
 from .config import CameraConfig, RosSourceConfig, UsbSourceConfig, make_source
-from .detection import Detector
+from .detection import Detector, Pipeline, Stage
 from .frames import Frame, Intrinsics
 from .sources import FrameSource, RealSenseSource, RosImageSource
 
@@ -22,9 +22,11 @@ __all__ = [
     "Frame",
     "FrameSource",
     "Intrinsics",
+    "Pipeline",
     "RealSenseSource",
     "RosImageSource",
     "RosSourceConfig",
+    "Stage",
     "UsbSourceConfig",
     "make_source",
 ]
