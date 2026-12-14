@@ -1,0 +1,18 @@
+# Camera optical frame (x right, y down, z forward) in the robot base frame.
+# NOT CALIBRATED: a guess (camera 0.65 m beyond the block on +x, 12 cm above it, looking at it).
+# Written by experiments/pivot_sim2real/calibrate_camera.py; fr3_gym refuses block observations
+# while calibrated is false (unless allow_uncalibrated_camera=True).
+T_base_cam:
+  position:
+  - 1.1
+  - 0.0
+  - 0.45
+  quaternion_xyzw:
+  - 0.54517139
+  - 0.54517139
+  - -0.45032005
+  - -0.45032005
+calibrated: false
+info:
+  written: '2026-12-11T16:07:56'
+  method: guess (look_at eye [1.10, 0, 0.45] target [0.45, 0, 0.325])

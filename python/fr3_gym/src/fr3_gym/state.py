@@ -17,6 +17,8 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
+from .block import BlockObservation
+
 # Fingertip centre in the flange frame: hand TCP (0.1034 past the flange) + 5 cm protrusion,
 # as in contact_lab (sim_envs.newton.fr3 TCP_OFFSET + PivotConfig.finger_protrusion). Measure it.
 DEFAULT_TIP_IN_FLANGE = (0.0, 0.0, 0.1034 + 0.05)
@@ -76,6 +78,7 @@ class Snapshot:
         force_base: `(3,)` the same force in the base frame.
         robot_mode: ``FrankaRobotState.robot_mode``.
         command_success_rate: libfranka's ``control_command_success_rate``.
+        block: the block from the camera at this tick (`FR3Env` with a camera), else None.
     """
 
     stamp: float
@@ -90,6 +93,7 @@ class Snapshot:
     robot_mode: int
     command_success_rate: float
     extra: dict = field(default_factory=dict)
+    block: BlockObservation | None = None
 
     @property
     def force_norm(self) -> float:
@@ -163,6 +167,25 @@ def snapshot_from_state(
         robot_mode=int(msg.robot_mode),
         command_success_rate=float(msg.control_command_success_rate),
     )
+
+
+def raw_observation(snapshot: Snapshot) -> dict[str, NDArray | float]:
+    """The measurements in contact_lab's ``observe()`` names, for its observation functions.
+
+    ``robot_q``, ``robot_qd`` `(7,)`, ``fingertip`` `(3,)` (base frame), ``flange_wrench`` `(6,)`
+    (on the hand, about the flange, flange frame), and with a camera ``block_pos`` `(3,)`,
+    ``block_quat`` `(4,)` ``(qx, qy, qz, qw)``, ``tilt``, ``slip``. One env, no batch axis:
+    contact_lab's functions take `(n, ...)`, so add one (``{k: np.asarray(v)[None] ...}``).
+    """
+    obs: dict[str, NDArray | float] = {
+        "robot_q": snapshot.q,
+        "robot_qd": snapshot.dq,
+        "fingertip": snapshot.fingertip,
+        "flange_wrench": snapshot.wrench_flange,
+    }
+    if snapshot.block is not None:
+        obs.update(snapshot.block.obs())
+    return obs
 
 
 def controller_target(

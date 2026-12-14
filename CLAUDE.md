@@ -51,7 +51,7 @@ Tests for the python-only package in `python/` (`fr3_haptic`): `pixi run -e hapt
 | [src/arm_client/arm_client/cli.py](src/arm_client/arm_client/cli.py) | `fr3` command line |
 | [src/arm_client/arm_client/recording.py](src/arm_client/arm_client/recording.py) | `Recording`: topics → MCAP run via `experiment_logger` |
 | [src/arm_client/arm_client/planning/kinematics.py](src/arm_client/arm_client/planning/kinematics.py) | `FR3Kinematics`: FK, single-pose IK, joint limits (no ROS) |
-| [src/arm_client/arm_client/perception/](src/arm_client/arm_client/perception/) | Camera input processed on the client: frame source `usb` (RealSense, pyrealsense2) or `ros` (image topics), `Camera` worker thread + detector; config `configs/perception/camera.yaml` |
+| [src/arm_client/arm_client/perception/](src/arm_client/arm_client/perception/) | Camera input processed on the client: frame source `usb` (RealSense, pyrealsense2) or `ros` (image topics), `Camera` worker thread + detector, `TagDetector` (family is a setting), `BlockTracker` (block pose, contact_lab's tilt/edge), eye-to-hand `calibration`, `make_block_camera()`; configs `configs/perception/{camera,block,extrinsics}.yaml` |
 | [src/arm_client/arm_client/robot_config.py](src/arm_client/arm_client/robot_config.py) | FR3 defaults: joint names, home config, topics, IK/planner weights/limits |
 | [src/arm_client/arm_client/control/controller_switcher.py](src/arm_client/arm_client/control/controller_switcher.py) | controller_manager service client (load/configure/list/switch) |
 | [src/arm_client/arm_client/control/joint_trajectory_controller_client.py](src/arm_client/arm_client/control/joint_trajectory_controller_client.py) | `FollowJointTrajectory` action and joint trajectory topic publishing |
@@ -74,7 +74,7 @@ Plain Python packages (no `package.xml`), installed into the pixi env as editabl
 In `python/`:
 
 - **fr3_haptic** — haptic teleoperation of the real FR3 (`haptic` env only); imports `arm_client`/`rclpy`, so it needs the colcon overlay sourced. Entry points: `fr3_teleop` (run), `fr3_plot` (figures of a saved run)
-- **fr3_gym** — the real FR3 as a gymnasium env for sim-trained policies (`humble` env): `FR3Env` (fixed-rate loop, state from one `FrankaRobotState`, safety, `action`/`obs` streams as contact_lab's sim runs) + `Task` plug-ins (`ReachTask`; `PivotTask` next). Plan: [SIM2REAL_PLAN.md](SIM2REAL_PLAN.md). Tests without a robot: `pixi run -e humble test-gym`
+- **fr3_gym** — the real FR3 as a gymnasium env for sim-trained policies (`humble` env): `FR3Env` (fixed-rate loop, state from one `FrankaRobotState`, safety, `action`/`obs` streams as contact_lab's sim runs) + `Task` plug-ins (`ReachTask`; `PivotTask` next). `FR3Env(camera=make_block_camera())` puts the block in `snapshot.block` (held values + age; `Task.observes_block` → staleness abort); `raw_observation(snapshot)` = contact_lab's `observe()` dict. Plan: [SIM2REAL_PLAN.md](SIM2REAL_PLAN.md). Tests without a robot: `pixi run -e humble test-gym`
 
 External packages, changed in their own repos, not here:
 
@@ -108,7 +108,7 @@ IK/planning rules (PyRoki + JAX, sequential dense IK) and the `arm_client` topic
 - `Robot.fk(q=None)` / `Robot.ik(position | pose, q_seed=None)` use the model only (nothing moves), defaulting to the current state; `ik` raises when unreachable. `arm_client.planning.kinematics.FR3Kinematics` is the same without a robot.
 - `Robot.record(name, notes=, metadata=)` is a context manager recording `joint_states`, `ee_pose`, `ee_wrench`, `target_pose` to `data/runs/<name>/` (`arm_client.recording`); `run.log(stream, values)` adds samples on the same clock. Never overwrites a run.
 - `arm_client.teleop.ViserTeleop(robot)` drives `fr3_pose_controller` from a browser gizmo (pose targets at 30 Hz, deadband, clipped to the workspace box).
-- `fr3` (`arm_client/cli.py`) wraps these for the terminal: `status`, `home`, `move`, `move-joints`, `teleop`, `record`, `controllers`, `switch`, and offline `fk` / `ik` / `camera` (preview, `--source usb|ros`). Motion commands confirm first unless `--yes`.
+- `fr3` (`arm_client/cli.py`) wraps these for the terminal: `status`, `home`, `move`, `move-joints`, `teleop`, `record`, `controllers`, `switch`, and offline `fk` / `ik` / `camera` (preview, `--source usb|ros`, `--block` shows the tracked block). Motion commands confirm first unless `--yes`.
 - `Robot.move_to()` dispatches based on active controller: joint-space active → IK + joint trajectory; otherwise → Cartesian interpolation + target pose publishing.
 - `Robot.execute_sequence()` for ordered multi-step experiment pipelines (supports trajectories and callables).
 - `Robot.online_planning()` for online IK in teleoperation loops.

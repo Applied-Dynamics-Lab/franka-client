@@ -25,18 +25,25 @@ class Task(ABC):
         rate: policy rate [Hz].
         episode_time: episode length [s]; the episode is truncated after it.
         start_q: `(7,)` joint configuration the env moves to before an episode.
+        observes_block: the policy observes the block (``snapshot.block``): the env then needs a
+            camera, waits for the block at reset, and aborts when its estimate gets too old
+            (``SafetyLimits.max_block_age``). Without it, a camera given to the env is only logged.
         observation_space, action_space: as in gymnasium.
     """
 
     rate: float = 50.0
     episode_time: float = 8.0
     start_q: tuple[float, ...] = Q_READY
+    observes_block: bool = False
     observation_space: gym.Space
     action_space: gym.Space
 
     @abstractmethod
     def reset(self, snapshot: Snapshot, options: dict | None = None) -> NDArray:
         """Start an episode from the arm at rest at `start_q`, held by the controller.
+
+        With a camera, ``snapshot.block`` is the block at rest (``slip`` 0: its edge is the
+        reference), e.g. to measure the manipulation point.
 
         Returns:
             `(3,)` the initial fingertip target.

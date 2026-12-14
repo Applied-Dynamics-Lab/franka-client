@@ -4,13 +4,16 @@
 to the policy's observation and the action to a fingertip target. See SIM2REAL_PLAN.md.
 """
 
+from .block import BlockObservation, BlockReader
 from .clock import FixedRateClock
 from .env import EpisodeAborted, FR3Env
 from .safety import SafetyLimits, SafetyMonitor
-from .state import Snapshot, snapshot_from_state
+from .state import Snapshot, raw_observation, snapshot_from_state
 from .task import Q_READY, Task
 
 __all__ = [
+    "BlockObservation",
+    "BlockReader",
     "EpisodeAborted",
     "FR3Env",
     "FixedRateClock",
@@ -19,5 +22,6 @@ __all__ = [
     "SafetyMonitor",
     "Snapshot",
     "Task",
+    "raw_observation",
     "snapshot_from_state",
 ]

@@ -13,6 +13,7 @@
     fr3 fk 0 -45 0 -135 0 90 45 --deg   end-effector pose at these joints (no robot needed)
     fr3 ik 0.4 0.0 0.3 --rpy 180 0 0    joints that reach this pose (no robot needed)
     fr3 camera [--source usb|ros]       camera preview: frames, rate, latency (no robot needed)
+    fr3 camera --block                  ... with the block's tags, pose and tilt
 
 Motion commands print the target and wait for Enter; ``--yes`` skips that.
 ``fr3 <command> --help`` lists each command's options.
@@ -195,12 +196,21 @@ def cmd_camera(args, robot=None) -> int:
     import os
     import time
 
-    from arm_client.perception import Camera, CameraConfig, make_source
+    from arm_client.perception import CameraConfig, CameraExtrinsics, make_block_camera, make_camera
 
+    tracker = None
     try:
         config = CameraConfig.from_yaml(args.config, source=args.source)
-        camera = Camera(make_source(config))
-        camera.start()
+        if args.block:
+            extrinsics = CameraExtrinsics.from_yaml()
+            if not extrinsics.calibrated:
+                print("fr3 camera: extrinsics NOT calibrated (configs/perception/extrinsics.yaml): "
+                      "block poses are only roughly right", file=sys.stderr)
+            camera = make_block_camera(config, extrinsics=extrinsics, allow_uncalibrated=True)
+            tracker = camera.detector
+        else:
+            camera = make_camera(config)
+            camera.start()
     except (OSError, ValueError, RuntimeError) as e:
         print(f"fr3 camera: {e}", file=sys.stderr)
         return 1
@@ -217,10 +227,16 @@ def cmd_camera(args, robot=None) -> int:
             now = time.monotonic()
             if now - last_print >= 1.0:
                 print(camera.stats().summary())
+                if tracker is not None:
+                    print("  " + _block_line(camera.latest().result))
                 last_print = now
             if show:
                 sample = camera.latest()
                 image = sample.frame.image.copy()
+                if tracker is not None:
+                    from arm_client.perception.draw import draw_block
+
+                    draw_block(image, sample.result, sample.frame.intrinsics, tracker.config.block.half_extents)
                 cv2.putText(image, camera.stats().summary().split(", dropped")[0], (10, 24),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
                 cv2.imshow("fr3 camera", image)
@@ -238,6 +254,16 @@ def cmd_camera(args, robot=None) -> int:
         if show:
             cv2.destroyAllWindows()
     return 0
+
+
+def _block_line(estimate) -> str:
+    if estimate is None:
+        return "block: -"
+    if not estimate.visible:
+        return f"block: not visible ({estimate.reason})"
+    p = estimate.position
+    return (f"block: pos [{p[0]:.4f} {p[1]:.4f} {p[2]:.4f}] m, tilt {np.degrees(estimate.tilt):.2f} deg, "
+            f"edge_y {estimate.edge_y:.4f} m, tags {list(estimate.tag_ids)}, {estimate.error:.2f} px")
 
 
 def cmd_ik(args, robot=None) -> int:
@@ -325,6 +351,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seconds", type=float, default=None, help="stop after this long (default: q / Ctrl-C)")
     p.add_argument("--timeout", type=float, default=5.0, help="wait this long for the first frame [s]")
     p.add_argument("--no-window", action="store_true", help="print the stats only (e.g. over ssh)")
+    p.add_argument("--block", action="store_true", help="track the block (configs/perception/block.yaml) and show it")
     return parser
 
 

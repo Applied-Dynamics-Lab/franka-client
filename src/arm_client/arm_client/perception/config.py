@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -24,8 +25,8 @@ class UsbSourceConfig:
     """`RealSenseSource` arguments."""
 
     serial: str | None = None
-    width: int = 640
-    height: int = 480
+    width: int = 1280
+    height: int = 720
     fps: int = 30
     exposure: float | None = None
     auto_exposure_priority: bool = False
@@ -48,11 +49,15 @@ class CameraConfig:
     Attributes:
         source: ``usb`` (RealSense on this computer) or ``ros`` (driver elsewhere, topics).
         usb, ros: settings of each source; only the selected one is used.
+        opencv_threads: OpenCV's thread count (process-wide), None leaves it. OpenCV's default
+            (one per core) makes tag detection ~10x slower on a many-core PC (32 cores: 22 ms
+            vs 2.5 ms with 4 threads at 1280x720).
     """
 
     source: str = "usb"
     usb: UsbSourceConfig = field(default_factory=UsbSourceConfig)
     ros: RosSourceConfig = field(default_factory=RosSourceConfig)
+    opencv_threads: int | None = 4
 
     def __post_init__(self):
         if self.source not in SOURCES:
@@ -68,6 +73,7 @@ class CameraConfig:
             source=data.get("source", "usb"),
             usb=_build(UsbSourceConfig, data.get("usb")),
             ros=_build(RosSourceConfig, data.get("ros")),
+            opencv_threads=data.get("opencv_threads", 4),
         )
 
     @classmethod
@@ -77,7 +83,7 @@ class CameraConfig:
         with open(path) as f:
             config = cls.from_dict(yaml.safe_load(f))
         if source is not None:
-            config = cls(source=source, usb=config.usb, ros=config.ros)
+            config = dataclasses.replace(config, source=source)
         return config
 
 
@@ -94,3 +100,49 @@ def make_source(config: CameraConfig) -> FrameSource:
     if config.source == "usb":
         return RealSenseSource(**vars(config.usb))
     return RosImageSource(**vars(config.ros))
+
+
+def make_camera(config: CameraConfig | None = None, detector=None, **camera_kwargs):
+    """A `Camera` (not started) on the config's source; applies `opencv_threads`."""
+    from .camera import Camera
+
+    config = config or CameraConfig.from_yaml()
+    if config.opencv_threads is not None:
+        import cv2
+
+        cv2.setNumThreads(int(config.opencv_threads))
+    return Camera(make_source(config), detector=detector, **camera_kwargs)
+
+
+def make_block_camera(
+    camera_config: CameraConfig | None = None,
+    block_config=None,
+    extrinsics=None,
+    allow_uncalibrated: bool = False,
+    start: bool = True,
+    **camera_kwargs,
+):
+    """A `Camera` running a `BlockTracker`, from ``configs/perception/{camera,block,extrinsics}.yaml``.
+
+    Args:
+        camera_config, block_config, extrinsics: override the files (`CameraConfig`,
+            `BlockTrackerConfig`, `CameraExtrinsics`).
+        allow_uncalibrated: accept extrinsics marked ``calibrated: false`` (preview, tests).
+            Block poses from a guessed camera pose are wrong by centimetres: never for a policy.
+        start: start the camera.
+        camera_kwargs: passed to `Camera` (e.g. ``on_sample=sample_logger(run)``).
+    """
+    from .block import BlockTracker, BlockTrackerConfig
+    from .geometry import CameraExtrinsics
+
+    extrinsics = extrinsics or CameraExtrinsics.from_yaml()
+    if not extrinsics.calibrated and not allow_uncalibrated:
+        raise RuntimeError(
+            "camera extrinsics are not calibrated (configs/perception/extrinsics.yaml): run "
+            "experiments/pivot_sim2real/calibrate_camera.py, or pass allow_uncalibrated=True"
+        )
+    tracker = BlockTracker(block_config or BlockTrackerConfig.from_yaml(), extrinsics.T_base_cam)
+    camera = make_camera(camera_config, detector=tracker, **camera_kwargs)
+    if start:
+        camera.start()
+    return camera

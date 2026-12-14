@@ -25,6 +25,9 @@ class SafetyLimits:
         max_target_lead: largest distance between the fingertip target and the fingertip.
         max_state_age: oldest robot state accepted at a tick.
         max_lateness: largest loop lateness accepted, in periods.
+        max_block_age: oldest block estimate (capture → tick) accepted when the policy observes
+            the block. 30 Hz camera: ~40-70 ms normally (frame period + latency), so 0.15 s
+            allows about two lost frames. Tune at stage 0b, matched to the dropouts in sim.
     """
 
     workspace_low: tuple[float, float, float] = (0.25, -0.35, 0.02)
@@ -33,6 +36,7 @@ class SafetyLimits:
     max_target_lead: float = 0.05
     max_state_age: float = 0.02
     max_lateness: float = 2.0
+    max_block_age: float = 0.15
 
 
 class SafetyMonitor:
@@ -66,6 +70,16 @@ class SafetyMonitor:
             return f"external force {snapshot.force_norm:.1f} N (max {self.limits.max_force:.0f} N)"
         if not (np.all(np.isfinite(snapshot.q)) and np.all(np.isfinite(snapshot.dq))):
             return "non-finite joint state"
+        return None
+
+    def check_block(self, block) -> str | None:
+        """`block`: a `BlockObservation` or None (never seen)."""
+        if block is None:
+            return "block not seen by the camera"
+        if block.age > self.limits.max_block_age:
+            return f"block estimate {block.age * 1e3:.0f} ms old (max {self.limits.max_block_age * 1e3:.0f} ms, {block.frames_since_visible} frames without it)"
+        if not (np.all(np.isfinite(block.block_pos)) and np.isfinite(block.tilt)):
+            return "non-finite block estimate"
         return None
 
     def check_timing(self, lateness: float, period: float) -> str | None:

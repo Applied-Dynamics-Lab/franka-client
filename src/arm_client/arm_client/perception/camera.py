@@ -109,6 +109,7 @@ class Camera:
         detector: called on each processed frame, ``detector(frame) -> result``; None keeps the
             frames only (preview, recording).
         on_sample: called on the worker thread after each frame (e.g. to log it); keep it short.
+            Can be replaced while running (e.g. one recording per episode).
         window: frames the statistics are computed over.
     """
 
@@ -182,9 +183,10 @@ class Camera:
                 self._history.append(sample)
                 self._processed += 1
                 self._lock.notify_all()
-            if self.on_sample is not None:
+            callback = self.on_sample  # read once: may be swapped from another thread
+            if callback is not None:
                 try:
-                    self.on_sample(sample)
+                    callback(sample)
                 except Exception as e:
                     self._record_error(e)
 
@@ -245,3 +247,27 @@ class Camera:
             errors=errors,
             last_error=last_error,
         )
+
+
+def sample_logger(recording, stream: str = "camera") -> Callable[[CameraSample], None]:
+    """``on_sample`` callback logging every processed frame to `recording` (``Recording.log``).
+
+    Values: capture stamp, latency, detect time, frame number, and the detector result's
+    ``as_dict()`` if it has one (`BlockEstimate`: ``visible``, ``block_pos``, ``tilt``, ...).
+    At the camera rate, independent of the env's ticks: the data for the camera's noise,
+    latency and dropout model.
+    """
+
+    def log(sample: CameraSample) -> None:
+        values = {
+            "stamp": sample.frame.stamp,
+            "latency": sample.latency,
+            "detect_time": sample.detect_time,
+            "seq": float(sample.frame.seq),
+        }
+        as_dict = getattr(sample.result, "as_dict", None)
+        if callable(as_dict):
+            values.update(as_dict())
+        recording.log(stream, values)
+
+    return log

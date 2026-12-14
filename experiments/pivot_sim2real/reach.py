@@ -2,6 +2,7 @@
 
     pixi run -e humble python experiments/pivot_sim2real/reach.py            # asks before moving
     pixi run -e humble python experiments/pivot_sim2real/reach.py --dry-run  # shadow: nothing moves
+    ... --camera     # also log the block from the camera (obs stream + every frame on `camera`)
 
 Steps of 1 cm then smooth 10 cm moves along x, y, z from Q_READY, targets at 100 Hz, fingertip
 orientation held. One run per repetition in data/ (never overwritten); compare each with the
@@ -49,6 +50,7 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="shadow mode: read and log, command nothing")
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask before moving")
     parser.add_argument("-n", "--repetitions", type=int, default=REPETITIONS)
+    parser.add_argument("--camera", action="store_true", help="log the block (configs/perception/*.yaml, calibrated extrinsics)")
     args = parser.parse_args()
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -63,10 +65,17 @@ def main() -> None:
         "osc_preset": OSC_PRESET,
         "limits": LIMITS.__dict__,
         "dry_run": args.dry_run,
+        "camera": args.camera,
     }
 
     robot = Robot(namespace="fr3")
     robot.wait_until_ready()
+    camera = None
+    if args.camera:
+        from arm_client.perception import make_block_camera
+
+        camera = make_block_camera()
+        camera.wait_until_ready()
     if not args.dry_run and not args.yes:
         input(
             f"{args.repetitions} x reach programme ({ReachTask(CONFIG).episode_time:.1f} s each) on {CONTROLLER} "
@@ -78,6 +87,10 @@ def main() -> None:
         for rep in range(args.repetitions):
             run_name = f"{NAME}_{rep}_{stamp}"
             with robot.record(run_name, output_dir=DATA_DIR, notes=NOTES, metadata={**params, "repetition": rep}, robot_state=True) as run:
+                if camera is not None:
+                    from arm_client.perception.camera import sample_logger
+
+                    camera.on_sample = sample_logger(run)  # every frame, at the camera rate
                 env = FR3Env(
                     robot,
                     ReachTask(CONFIG),
@@ -87,6 +100,7 @@ def main() -> None:
                     limits=LIMITS,
                     recording=run,
                     dry_run=args.dry_run,
+                    camera=camera,
                 )
                 try:
                     env.wait_for_state()
@@ -97,6 +111,8 @@ def main() -> None:
                             break
                 finally:
                     env.close()
+                    if camera is not None:
+                        camera.on_sample = None
             session["runs"].append(run.run_dir.name)
             print(f"[{rep}] {run.summary()} -> {run.run_dir}")
             print(f"[{rep}] {summarize(run.run_dir)}")
@@ -108,6 +124,8 @@ def main() -> None:
             DATA_DIR.mkdir(parents=True, exist_ok=True)
             session_file.write_text(json.dumps(session, indent=2))
             print(f"Session: {session_file}")
+        if camera is not None:
+            camera.stop()
         robot.shutdown()
 
 

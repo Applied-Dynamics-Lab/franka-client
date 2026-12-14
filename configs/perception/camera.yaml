@@ -5,11 +5,17 @@
 # `fr3 camera --source ros` overrides it for one run.
 source: usb
 
+# OpenCV threads (process-wide). OpenCV's default (one per core) makes tag detection ~10x slower
+# on the 32-core client (22 ms vs 2.5 ms per 1280x720 frame).
+opencv_threads: 4
+
 usb:
   serial: null            # null: first RealSense found
-  width: 640
-  height: 480
-  fps: 30                 # D435f color: 30 or 60 at 640x480
+  # 1280x720: ~4x better block position than 640x480 at 0.65 m (synthetic: 1.7 vs 4.3 mm RMS),
+  # detection 2.5 ms; 640x480 or 848x480 allow 60 fps if the rate matters more than accuracy.
+  width: 1280
+  height: 720
+  fps: 30
   exposure: null          # null: auto; else rs.option.exposure (short = less motion blur)
   auto_exposure_priority: false   # false: keep the frame rate fixed in low light
 
@@ -17,5 +23,5 @@ ros:
   # realsense2_camera (humble) default names: /camera/camera/color/...
   image_topic: /camera/camera/color/image_raw/compressed
   info_topic: /camera/camera/color/camera_info
-  compressed: true        # false: subscribe to the raw Image on image_topic (~220 Mbit/s at 640x480/30)
+  compressed: true        # false: subscribe to the raw Image on image_topic (~660 Mbit/s at 1280x720/30)
   node_name: fr3_camera

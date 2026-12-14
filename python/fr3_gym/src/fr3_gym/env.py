@@ -33,6 +33,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
+from .block import BlockReader, missing_log_values
 from .clock import FixedRateClock
 from .safety import SafetyLimits, SafetyMonitor
 from .state import DEFAULT_TIP_IN_FLANGE, DEFAULT_WRENCH_SIGN, Snapshot, controller_target, snapshot_from_state
@@ -65,6 +66,11 @@ class FR3Env(gym.Env):
             ``step`` and ``task`` streams to, or None.
         dry_run: shadow mode, nothing is commanded.
         wait_state_timeout: longest wait for a fresh robot state at reset [s].
+        camera: an ``arm_client.perception.Camera`` running a ``BlockTracker``, started (e.g.
+            ``make_block_camera()``); its block goes into ``snapshot.block``, the logs and
+            ``info``. Required by a task with ``observes_block``.
+        pivot_y: fixed slip reference [m]; None: the pivot edge measured at each reset.
+        wait_block_timeout: longest wait at reset for the camera to see the block [s].
         now, sleep: time source and sleep (tests).
         pose_factory: builds the published pose from `(position, Rotation)` (tests).
     """
@@ -83,6 +89,9 @@ class FR3Env(gym.Env):
         recording=None,
         dry_run: bool = False,
         wait_state_timeout: float = 1.0,
+        camera=None,
+        pivot_y: float | None = None,
+        wait_block_timeout: float = 2.0,
         now: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         pose_factory: Callable[[NDArray, Rotation], Any] = _arm_client_pose,
@@ -101,6 +110,10 @@ class FR3Env(gym.Env):
         self._sleep = sleep
         self._pose_factory = pose_factory
         self.clock = FixedRateClock(1.0 / task.rate, now=now, sleep=sleep)
+        if task.observes_block and camera is None:
+            raise ValueError(f"{type(task).__name__} observes the block: pass camera= (arm_client.perception.make_block_camera)")
+        self.block_reader = BlockReader(camera, pivot_y=pivot_y, now=now) if camera is not None else None
+        self.wait_block_timeout = wait_block_timeout
 
         self.observation_space = task.observation_space
         self.action_space = task.action_space
@@ -119,13 +132,16 @@ class FR3Env(gym.Env):
     def read_state(self) -> Snapshot:
         """The arm now, from the latest ``FrankaRobotState``."""
         msg, received = self.robot.franka_robot_state
-        return snapshot_from_state(
+        snapshot = snapshot_from_state(
             msg,
             received,
             tip_in_flange=self.tip_in_flange,
             wrench_sign=self.wrench_sign,
             joint_names=list(self.robot.config.joint_names),
         )
+        if self.block_reader is not None:
+            snapshot.block = self.block_reader.read(self._now())
+        return snapshot
 
     def _wait_fresh_state(self, after: float) -> Snapshot:
         deadline = self._now() + self.wait_state_timeout
@@ -165,6 +181,15 @@ class FR3Env(gym.Env):
             self.robot.move_to_joints(np.asarray(self.task.start_q, dtype=float))
             self.robot.controller_switcher_client.switch_controller(self.controller)
         snapshot = self._wait_fresh_state(after=self._now())
+        if self.block_reader is not None:
+            try:
+                block = self.block_reader.wait_visible(self.wait_block_timeout, sleep=self._sleep)
+                self.block_reader.set_reference(None if self.block_reader.fixed_pivot_y is not None else block.edge_y)
+            except TimeoutError:
+                if self.task.observes_block:
+                    raise
+                print(f"[fr3_gym] camera: block not seen within {self.wait_block_timeout:.1f} s at reset (logged as NaN)")
+            snapshot.block = self.block_reader.read(self._now())
 
         self._R_hold = snapshot.T_flange[:3, :3].copy()
         self._EE_rotation_in_flange = snapshot.F_T_EE[:3, :3].copy()
@@ -200,6 +225,8 @@ class FR3Env(gym.Env):
         snapshot = self.read_state()
         self.snapshot = snapshot
         reason = reason or self.safety.check_state(snapshot, self._now()) or self.safety.check_timing(lateness, self.clock.period)
+        if reason is None and self.task.observes_block:
+            reason = self.safety.check_block(snapshot.block)
         if reason is not None:
             self.abort(reason)
 
@@ -248,8 +275,21 @@ class FR3Env(gym.Env):
             "target": self.target.copy(),
             "fingertip": snapshot.fingertip.copy(),
             "force_norm": snapshot.force_norm,
+            **self._block_info(snapshot),
             **self.task.info(snapshot, self.target, t_sent),
         }
+
+    def _block_log(self, snapshot: Snapshot) -> dict[str, Any]:
+        if self.block_reader is None:
+            return {}
+        return snapshot.block.log_values() if snapshot.block is not None else missing_log_values()
+
+    @staticmethod
+    def _block_info(snapshot: Snapshot) -> dict[str, Any]:
+        block = snapshot.block
+        if block is None:
+            return {}
+        return {"block_visible": block.visible, "block_age": block.age, "tilt": block.tilt, "slip": block.slip}
 
     def _log(self, snapshot: Snapshot, action, lateness: float, t_sent: float) -> None:
         """One sample per step on ``action`` (what was sent) and ``obs`` (the state that followed).
@@ -275,5 +315,6 @@ class FR3Env(gym.Env):
                 "state_age": self._now() - snapshot.received,
                 "state_stamp": snapshot.stamp,
                 "command_success_rate": snapshot.command_success_rate,
+                **self._block_log(snapshot),
             },
         )

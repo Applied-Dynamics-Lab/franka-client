@@ -99,12 +99,17 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
     ~exposure/2 + transfer + (JPEG encode/decode) + detection: tens of ms, i.e. 1-3 policy steps.
     The policy sees the block terms held from the last frame (30 or 60 Hz vs 50 Hz): rate, latency,
     noise and dropouts are measured at stage 0b and must be modelled in sim (colleague).
-  - **Method (first version):** AprilTag (36h11, `cv2.aruco`, pose from `solvePnP` IPPE) on the
-    block's side (±x) face, camera looking along x so the pivot rotation (about the pivot edge,
-    along x) is in the image plane and the fingertip (on the −y face) does not occlude it.
-    Depth/plane fit or a learned detector later if tags are not enough.
-  - **Extrinsics:** eye-to-hand calibration (tag on the fingertip, robot moved to N poses,
-    `FR3Kinematics` for the hand pose) → `T_base_cam` in `configs/perception/camera.yaml`.
+  - **Method (first version, implemented):** two tags (family is a setting, default `tag36h11`)
+    on the block's +x face, camera looking along −x so the pivot rotation (about the pivot edge,
+    along x) is in the image plane and the fingertip (on the −y face) does not occlude them. All
+    visible tags in one PnP (IPPE, LM-refined); planar ambiguity resolved by the previous
+    orientation (or "lying flat" at the start); poses worse than 2 px RMS rejected. Then
+    contact_lab's own formulas for `tilt` and the pivot edge. Depth/plane fit or a learned detector
+    later if tags are not enough.
+  - **Extrinsics:** eye-to-hand calibration (tag on the hand, robot moved to N poses,
+    `Robot.fk()` for the hand pose; `cv2.calibrateHandEye` then least squares on the corner
+    reprojection error) → `T_base_cam` in `configs/perception/extrinsics.yaml` (`calibrated:
+    true`). `make_block_camera()` refuses uncalibrated extrinsics unless told otherwise.
   - **Uses:** (1) **policy obs**: block position and tilt every step; (2) measure the manipulation
     point at reset (replaces or checks the touch-off; training assumes ±5 mm); (3) ground truth for
     scoring: tilt, slip, success, so `score()` runs on real runs; (4) reset checks: block placed
@@ -113,6 +118,43 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
     capture stamp and age. Since they are policy inputs, the `SafetyMonitor` treats a stale or lost
     block like stale robot state: hold, then abort the episode (threshold: a few frame periods,
     tuned at stage 0b, matched to the dropouts modelled in sim).
+- **Camera assumptions (2026-12-11, written while the user was away; check each one).** All are
+  settings in `configs/perception/` unless noted.
+  1. *Block* = the sim block, 20 (y) × 10 (x) × 5 (z) cm, frame as contact_lab's (centre, x depth,
+     y width/push direction, z up), placed with its long side along base y, pushed on −y,
+     pivoting on the bottom +y edge (`block.yaml`).
+  2. *Camera placement:* fixed, beyond the block on the +x side (far from the robot), looking back
+     along −x at the block's +x face, 0.45-0.65 m away, ~10 cm above it. The repo's
+     `extrinsics.yaml` is a guess (eye at (1.10, 0, 0.45), looking at the block),
+     `calibrated: false`, until `calibrate_camera.py` runs.
+  3. *Tags:* `tag36h11`, 30 mm black square (+ 1-cell white margin = 37.5 mm, fits the 5 cm
+     face), ids 0 and 1 centred in height at y = ∓5 cm on the +x face, printed upright (tag "up"
+     = block +z). Family, size, ids, positions and faces are settings; any number of tags, on any
+     face.
+  4. *Calibration tag:* id 10, 40 mm, same family, rigidly on the hand, facing the camera at the
+     home orientation; block off the table; poses ±8 cm / ±25° around (0.50, 0, 0.45)
+     (`calibrate_camera.py` parameters).
+  5. *Image:* color 1280×720 at 30 fps (`camera.yaml`); factory intrinsics trusted (RealSense /
+     `camera_info`), no own intrinsic calibration. Synthetic accuracy at 0.65 m, two 30 mm tags:
+     640×480 → 4.3 mm / 0.44° RMS, 1280×720 → 1.7 mm / 0.06° (0.45 m: 1.1 mm at 640×480).
+     The error is mostly along the optical axis (base x).
+  6. *No filtering:* the raw per-frame estimate; between frames and through dropouts the last
+     visible value is held (zero-order hold) and its age grows. The sim models rate, latency,
+     noise and dropouts instead (numbers from `check_camera.py`).
+  7. *Slip reference:* the pivot edge measured at reset (block at rest), not the nominal
+     `pivot_y`; `FR3Env(pivot_y=...)` fixes it instead.
+  8. *Quaternion sign:* `qw >= 0` (the sim's block starts at identity and turns < 180°).
+  9. *Staleness:* `SafetyLimits.max_block_age` = 0.15 s (30 Hz: ~2 lost frames) aborts a task
+     that observes the block.
+  10. *Clocks:* the RealSense global timestamp (USB) is on the host clock (verify on the device:
+      `latency` should be 20-60 ms, not huge or negative); ROS source: chrony between the PCs.
+  11. *Tilt is relative to the base frame*, not the table: a table that is not level gives a
+      tilt offset at rest; check at stage 0b (block flat → tilt ≈ 0).
+  12. *Policy terms:* the policy will observe the block terms the critic has today
+      (`block_pos`, `block_quat`, `tilt`; `fingertip − block_pos`): `fr3_gym.raw_observation()`
+      gives every one of contact_lab's `observe()` block keys, the colleague chooses.
+  13. *OpenCV threads = 4* (`camera.yaml`): OpenCV's default (one per core) made detection
+      22 ms instead of 2.5 ms per 1280×720 frame on the 32-core client.
 - **Logging.** `robot.record()` with extra streams `obs` (30), `action` (3), `target` (3),
   `phase`, `loop_dt`, `policy_ms`, in the same stream names as `contact_lab`'s sim logs so
   `reach_test.py --compare sim <robot run>` and an eval-style compare work on both.
@@ -152,22 +194,29 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
    none and the pivot is slow and contact-rich (stick-slip territory).
 
 ### Perception (camera)
-Client side first (2026-12-11); the server driver comes later.
-1. Client: `arm_client.perception`: `Frame`/`Intrinsics`, frame sources `usb` (`pyrealsense2`) and
-   `ros` (`sensor_msgs` Image/CompressedImage + CameraInfo, own node and thread), `Camera` (worker
-   thread, latest result + age, frame/drop/latency counters), config in `configs/perception/`.
-2. Client: tag detector (`cv2.aruco` AprilTag 36h11 + `solvePnP`) → `BlockTracker`: tag → block
-   pose (tag-on-block offset), tilt about the pivot edge, slip; tests on synthetic rendered tags.
-3. Client: extrinsic calibration script (tag on the fingertip, N robot poses), `T_base_cam` in
-   `configs/perception/camera.yaml`; a live preview (frames + detections, rate, latency).
-4. Client: `fr3_gym` raw obs terms + staleness in `SafetyMonitor`; recorded in `robot.record()`
-   streams (`block` stream always; images optionally, compressed, for re-processing).
-5. Mount the D435f (fixed, side view along x), USB 3 (check it enumerates as USB 3).
-6. Server (later, `feat/pivot-sim2real`): `realsense2_camera` in the image/pixi env, optional
+Client side first (2026-12-11); the server driver comes later. ✓ = done (offline tests only).
+1. ✓ Client: `arm_client.perception`: `Frame`/`Intrinsics`, frame sources `usb` (`pyrealsense2`)
+   and `ros` (`sensor_msgs` Image/CompressedImage + CameraInfo, own node and thread), `Camera`
+   (worker thread, latest result + age, frame/drop/latency counters), `configs/perception/camera.yaml`.
+2. ✓ Client: `TagDetector` (family is a setting) → `BlockTracker`: tags → block pose in the base
+   frame, contact_lab's tilt, pivot edge (`block.yaml`); tests on synthetic rendered tags
+   (`perception.synthetic`), parity with contact_lab's `tilt_and_slip` formula.
+3. ✓ Client: eye-to-hand calibration (`perception.calibration`,
+   `experiments/pivot_sim2real/calibrate_camera.py`, re-solve offline with `--from-file`) →
+   `extrinsics.yaml`; live preview `fr3 camera --block` (tags, box, axes, pose, tilt, rate, latency).
+4. ✓ Client: `fr3_gym`: `FR3Env(camera=...)` → `snapshot.block` (`BlockReader`: held values, age,
+   slip reference at reset), `Task.observes_block`, `SafetyMonitor.check_block`,
+   `raw_observation()` (contact_lab `observe()` names), block terms in the `obs` log stream;
+   `sample_logger` logs every frame to a `camera` stream (`reach.py --camera`). Images are not
+   recorded yet (add if offline re-processing is needed).
+5. Mount the D435f (fixed, beyond the block on +x, looking back along −x), USB 3 (check it
+   enumerates as USB 3); print and glue the tags (block.yaml), measure their printed size.
+6. Stage 0b on the robot: `fr3 camera --block` (tags seen, 1280×720 at 30 Hz, latency sane),
+   `calibrate_camera.py` (target < 1 px RMS), `check_camera.py` static (noise, dropouts, latency
+   → the sim's camera model), block position vs. touch-off, tilt on known wedges, tilt ≈ 0 flat.
+7. Server (later, `feat/pivot-sim2real`): `realsense2_camera` in the image/pixi env, optional
    launch argument, color + compressed only, CPU pinning; measure control-loop timing and the
    client's `joint_states` rate/jitter with the camera streaming.
-7. Accuracy and timing check (stage 0b): position vs. touch-off, tilt vs. inclinometer/known wedges,
-   capture → result latency and dropout rate for both sources.
 
 ### Client (franka-client)
 1. **State at the right rate.** `Robot(namespace="fr3")` reads `/fr3/joint_states`, the 30 Hz merged
@@ -199,7 +248,10 @@ Client side first (2026-12-11); the server driver comes later.
 - The table height question (platform vs. retrain).
 - Block terms in the obs (2026-12-11): which ones (position, tilt, slip?), frame and scaling, and
   the camera model in training: hold at the camera rate (30/60 Hz), latency of 1-3 policy steps,
-  noise and dropouts from the stage 0b measurements.
+  noise and dropouts from the stage 0b measurements (`check_camera.py` writes rate, latency
+  mean/std/p95, visible fraction, longest dropout, position/tilt std). The client gives the terms
+  in `observe()`'s names and conventions (`fr3_gym.raw_observation()`), so `policy_observation`
+  can take them unchanged; `block_pos` error is largest along base x (camera axis).
 
 ## 4. Stages (each one an experiment script, go/no-go before the next)
 
@@ -253,9 +305,15 @@ camera is modelled in training.
   - `fr3 camera [--source usb|ros] [--no-window]`: live preview + rate/latency, no robot needed.
   - Tests without a camera (`src/arm_client/test/test_perception.py`, incl. an in-process ROS
     round trip). Not yet run on a real D435f.
-  - Next: tag detector + `BlockTracker` (item 2), on `usb` at a desk.
+  - Then the processing (perception items 2-4, user away, assumptions in §2 "Camera
+    assumptions"): `TagDetector` (family setting), `BlockTracker` (multi-tag PnP, contact_lab's
+    tilt/edge), `calibration` + `calibrate_camera.py`, `check_camera.py` (stage 0b numbers),
+    `fr3 camera --block`, `fr3_gym` block integration (`FR3Env(camera=)`, `observes_block`,
+    `raw_observation`, staleness abort, logs), `reach.py --camera`. Synthetic accuracy and
+    timing in the assumptions; tests: `test_perception_block.py`, `fr3_gym/tests/test_block.py`.
+  - Not run on a real camera or robot yet. Next: perception items 5-6 (mount, tags, stage 0b).
 - To check on the robot first: `O_F_ext_hat_K` sign (`DEFAULT_WRENCH_SIGN`), `franka_robot_state`
   rate, fingertip offset.
 - Next: `PivotTask` (needs contact_lab deploy module or a port + parity tests, torch in a pixi
-  `sim2real` feature), server `ee_offset` on `feat/pivot-sim2real`, camera (tag detector, then
-  extrinsics and the `fr3_gym` block terms).
+  `sim2real` feature; it observes the block through `raw_observation(snapshot)`), server
+  `ee_offset` on `feat/pivot-sim2real`, camera stage 0b on the robot.
