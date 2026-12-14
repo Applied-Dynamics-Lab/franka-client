@@ -386,6 +386,27 @@ def _pose_matrix(pose) -> np.ndarray:
     return T
 
 
+def _fresh_sample(camera, after: float, n: int = 2, timeout: float = 3.0):
+    """The `n`-th distinct frame received (monotonic clock) after `after`, or None on timeout."""
+    import time
+
+    last, seen, deadline = None, 0, time.monotonic() + timeout
+    while seen < n and time.monotonic() < deadline:
+        sample = camera.wait_for_sample(timeout=1.0, newer_than=last)
+        if sample is None:
+            continue  # keep `last`: with newer_than=None the same frame would come back and count twice
+        last = sample
+        if sample.frame.received > after:
+            seen += 1
+    return last if seen == n else None
+
+
+def _hand_moved(a, b) -> str | None:
+    moved = np.linalg.norm(b.position - a.position)
+    turned = np.rad2deg((b.orientation * a.orientation.inv()).magnitude())
+    return f"{1e3 * moved:.1f} mm, {turned:.1f} deg" if moved > 1e-3 or turned > 0.5 else None
+
+
 def cmd_calibrate_hand_eye(args, robot) -> int:
     """Board fixed on the hand, camera fixed: at each hand pose (moved by the operator), pair the
     hand pose from the robot model with the board pose from the camera; solve T_base_cam."""
@@ -421,19 +442,14 @@ def cmd_calibrate_hand_eye(args, robot) -> int:
             first = robot.fk()
             time.sleep(0.2)
             second = robot.fk()
-            moved = np.linalg.norm(second.position - first.position)
-            turned = np.rad2deg((second.orientation * first.orientation.inv()).magnitude())
-            if moved > 1e-3 or turned > 0.5:
-                print(f"  the hand moved ({1e3 * moved:.1f} mm, {turned:.1f} deg): hold still, try again")
-                continue
+            after = time.monotonic()
             # frames that arrived after the hand stopped (arrival clock: the capture stamp is not trusted)
-            after, sample, deadline = time.monotonic(), None, time.monotonic() + 3.0
-            seen = 0
-            while seen < 2 and time.monotonic() < deadline:
-                sample = camera.wait_for_sample(timeout=1.0, newer_than=sample)
-                if sample is not None and sample.frame.received > after:
-                    seen += 1
-            view = sample.result["board"] if seen == 2 else None
+            sample = None if _hand_moved(first, second) else _fresh_sample(camera, after)
+            moved = _hand_moved(first, second) or _hand_moved(second, robot.fk())
+            if moved:
+                print(f"  the hand moved ({moved}): hold still, try again")
+                continue
+            view = sample.result["board"] if sample is not None else None
             if view is None or view.T_cam_board is None:
                 print("  board not seen: turn it towards the camera, try again")
                 continue

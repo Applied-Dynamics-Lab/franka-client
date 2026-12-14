@@ -171,3 +171,20 @@ def test_camera_detect_refuses_a_bad_detector_config_before_opening_the_camera(t
     cfg.write_text("stages:\n  - type: marker_poses\n    marker_size: null\n")
     assert cli.main(["camera", "--detect", "--detector", str(cfg)], connect_fn=_no_robot) == 1
     assert "marker_size" in capsys.readouterr().err
+
+
+def test_fresh_sample_counts_each_frame_once_across_a_timeout():
+    from types import SimpleNamespace
+
+    def sample(received):
+        return SimpleNamespace(frame=SimpleNamespace(received=received))
+
+    old, s1, s2 = sample(0.5), sample(2.0), sample(3.0)
+    timeline = iter([old, s1, s1, s2, s2, s2])                      # latest frame at each call
+
+    class FakeCamera:
+        def wait_for_sample(self, timeout=1.0, newer_than=None):
+            latest = next(timeline)
+            return None if newer_than is not None and latest.frame is newer_than.frame else latest
+
+    assert cli._fresh_sample(FakeCamera(), after=1.0, n=2, timeout=5.0) is s2
