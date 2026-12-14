@@ -341,7 +341,7 @@ def cmd_calibrate_intrinsics(args, robot=None) -> int:
         if show:
             cv2.destroyAllWindows()
     try:
-        result = calib.solve()
+        result = calib.solve(fix_k3=not args.free_k3)
     except ValueError as e:
         print(f"fr3 calibrate: {e}", file=sys.stderr)
         return 1
@@ -441,6 +441,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--print-board", metavar="PNG", default=None, help="write the board image and exit")
     q.add_argument("--timeout", type=float, default=5.0, help="wait this long for the first frame [s]")
     q.add_argument("--no-window", action="store_true", help="no preview window")
+    q.add_argument("--free-k3", action="store_true", help="also fit k3 (wide-angle lenses; over-fits otherwise)")
     q.add_argument("-y", "--yes", action="store_true", help="save without asking")
     return parser
 

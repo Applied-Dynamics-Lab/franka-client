@@ -213,9 +213,13 @@ class IntrinsicCalibration:
         self.views.append(view)
         return True
 
-    def solve(self, flags: int = 0) -> CameraCalibration:
+    def solve(self, fix_k3: bool = True, flags: int = 0) -> CameraCalibration:
+        """K and distortion. `fix_k3` holds k3 at 0: a free k3 over-fits a low-distortion lens
+        (a real D435 run gave k2 = 1.2, k3 = -4.2: ~37 px off at the image corners)."""
         import cv2
 
+        if fix_k3:
+            flags |= cv2.CALIB_FIX_K3
         if self.n_views < self.min_views:
             raise ValueError(f"need more distinct board views: {self.n_views} of {self.min_views}")
         obj = [v.object_points.astype(np.float32) for v in self.views]

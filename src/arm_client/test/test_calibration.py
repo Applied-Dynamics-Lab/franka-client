@@ -186,3 +186,14 @@ def test_hand_eye_needs_enough_poses():
         he.add(T_base_ee, T_cam_board)
     with pytest.raises(ValueError, match="5 of 10"):
         he.solve()
+
+
+def test_intrinsics_with_k3_fixed_by_default():
+    stage = CharucoStage(**BOARD)
+    calib = IntrinsicCalibration()
+    gen = np.random.default_rng(3)
+    while calib.n_views < 20:
+        T = board_pose_in_view(gen.uniform(0.35, 0.7))
+        calib.add(synthetic_view(stage, T, INTR.K, np.array([0.08, -0.12, 0.0, 0.0, 0.0])))
+    assert calib.solve().dist[4] == 0.0                      # k3 held at 0 unless asked
+    assert calib.solve(fix_k3=False).dist[4] != 0.0
