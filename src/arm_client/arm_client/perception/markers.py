@@ -8,12 +8,15 @@ Library choice and its two conventions (corner order, half-pixel origin): DETECT
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
 
 from .frames import Frame
+
+_log = logging.getLogger(__name__)
 
 # apriltag's "lb-rb-rt-lt" corners → OpenCV order TL, TR, BR, BL (as the tag appears in the image)
 _TO_OPENCV_ORDER = [1, 0, 3, 2]
@@ -73,3 +76,84 @@ class AprilTagStage:
             if d["margin"] >= self.min_margin
         ]
         return sorted(markers, key=lambda m: m.id)
+
+
+@dataclass(frozen=True)
+class MarkerPose:
+    """A marker's pose in the camera frame.
+
+    Attributes:
+        id: marker id.
+        T_cam_marker: `(4, 4)` marker frame in the camera frame [m] (x right, y up, z out of the marker).
+        size: black square edge used [m].
+        error: RMS reprojection error of the corners [px].
+        ambiguity: reprojection error of the best / the second (flipped) solution, 0..1; near 1 the
+            tilt is not observable (small or frontal marker): trust the position, not the orientation.
+    """
+
+    id: int
+    T_cam_marker: NDArray
+    size: float
+    error: float
+    ambiguity: float
+
+
+class MarkerPoseStage:
+    """Pipeline stage: ``markers`` → list of `MarkerPose`, in marker order (IPPE square PnP).
+
+    Args:
+        marker_size: edge [m] of every marker not in `sizes`; None: only the ids in `sizes`.
+        sizes: edge [m] per id.
+        calibration: `CameraCalibration` (or anything with width, height, K, dist); used when its
+            image size matches the frame's, else the frame's intrinsics.
+    """
+
+    requires = "markers"
+    provides = "marker_poses"
+
+    def __init__(self, marker_size: float | None = None, sizes: dict[int, float] | None = None, calibration=None):
+        self.sizes = {int(k): float(v) for k, v in (sizes or {}).items()}
+        self.marker_size = None if marker_size is None else float(marker_size)
+        if self.marker_size is None and not self.sizes:
+            raise ValueError("marker_poses: give marker_size or sizes (black square edge [m], measured on the print)")
+        if any(v <= 0 for v in [*self.sizes.values(), *([self.marker_size] if self.marker_size is not None else [])]):
+            raise ValueError("marker_poses: marker sizes must be > 0")
+        self.calibration = calibration
+        self._warned = False
+
+    def _intrinsics(self, frame: Frame) -> tuple[NDArray, NDArray | None]:
+        c, intr = self.calibration, frame.intrinsics
+        if c is not None and c.K is not None and (c.width, c.height) == (intr.width, intr.height):
+            K, dist = c.K, c.dist
+        else:
+            if c is not None and not self._warned:
+                _log.warning("calibration is for %sx%s, frames are %sx%s: using the frame's intrinsics",
+                             c.width, c.height, intr.width, intr.height)
+                self._warned = True
+            K, dist = intr.K, intr.dist
+        return np.asarray(K, float), (None if dist is None or len(dist) == 0 else np.asarray(dist, float))
+
+    def __call__(self, frame: Frame, markers: list[Marker]) -> list[MarkerPose]:
+        import cv2
+
+        K, dist = self._intrinsics(frame)
+        poses = []
+        for m in markers:
+            size = self.sizes.get(m.id, self.marker_size)
+            if size is None:
+                continue
+            n, rvecs, tvecs, errs = cv2.solvePnPGeneric(
+                marker_object_points(size), np.asarray(m.corners, float).reshape(4, 1, 2), K, dist,
+                flags=cv2.SOLVEPNP_IPPE_SQUARE,
+            )
+            if n == 0:
+                continue
+            errs = np.asarray(errs, float).ravel()
+            if n == 1:
+                ambiguity = 0.0
+            else:
+                ambiguity = 1.0 if errs[1] == 0 else float(errs[0] / errs[1])
+            T = np.eye(4)
+            T[:3, :3], T[:3, 3] = cv2.Rodrigues(rvecs[0])[0], np.asarray(tvecs[0]).ravel()
+            poses.append(MarkerPose(id=m.id, T_cam_marker=T, size=size, error=float(errs[0]), ambiguity=ambiguity))
+        return poses
