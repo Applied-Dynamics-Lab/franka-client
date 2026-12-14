@@ -186,3 +186,18 @@ def test_pose_stage_ignores_calibration_for_other_size():
     (p,) = MarkerPoseStage(marker_size=0.05, calibration=calibration)(frame(np.zeros((H, W), np.uint8)),
                                                                      [_exact_marker(0, 0.05, T)])
     np.testing.assert_allclose(p.T_cam_marker, T, atol=1e-6)            # the frame's intrinsics were used
+
+
+def test_draw_features_draws_on_a_copy():
+    from arm_client.perception.markers import MarkerPoseStage, draw_features
+
+    T = pose((0.0, 0.0, 0.4), (np.pi + 0.3, 0.2, 0.0))
+    img, _ = render_tag(5, 0.04, T, INTR)
+    markers = [_exact_marker(5, 0.04, T)]
+    features = {"markers": markers, "marker_poses": MarkerPoseStage(marker_size=0.04)(frame(img), markers),
+                "board": None}
+    before = img.copy()
+    out = draw_features(img, features, INTR)
+    assert out.shape == (480, 640, 3)
+    assert np.any(out != cv2.cvtColor(img, cv2.COLOR_GRAY2BGR))
+    np.testing.assert_array_equal(img, before)

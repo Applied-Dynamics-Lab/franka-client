@@ -157,3 +157,24 @@ class MarkerPoseStage:
             T[:3, :3], T[:3, 3] = cv2.Rodrigues(rvecs[0])[0], np.asarray(tvecs[0]).ravel()
             poses.append(MarkerPose(id=m.id, T_cam_marker=T, size=size, error=float(errs[0]), ambiguity=ambiguity))
         return poses
+
+
+def draw_features(image: NDArray, features: dict, intrinsics) -> NDArray:
+    """A BGR copy of `image` with the pipeline's features drawn: marker outlines and ids
+    (``markers``), axes at half the marker size (``marker_poses``), board corners (``board``)."""
+    import cv2
+
+    out = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if image.ndim == 2 else image.copy()
+    markers = features.get("markers") or []
+    if markers:
+        corners = [np.asarray(m.corners, np.float32).reshape(1, 4, 2) for m in markers]
+        cv2.aruco.drawDetectedMarkers(out, corners, np.array([[m.id] for m in markers]))
+    dist = intrinsics.dist if intrinsics.dist is not None and len(intrinsics.dist) else None
+    for p in features.get("marker_poses") or []:
+        rvec = cv2.Rodrigues(p.T_cam_marker[:3, :3])[0]
+        cv2.drawFrameAxes(out, intrinsics.K, dist, rvec, p.T_cam_marker[:3, 3], p.size / 2)
+    board = features.get("board")
+    if board is not None:
+        cv2.aruco.drawDetectedCornersCharuco(out, board.corners.reshape(-1, 1, 2).astype(np.float32),
+                                             board.ids.reshape(-1, 1))
+    return out

@@ -13,6 +13,7 @@
     fr3 fk 0 -45 0 -135 0 90 45 --deg   end-effector pose at these joints (no robot needed)
     fr3 ik 0.4 0.0 0.3 --rpy 180 0 0    joints that reach this pose (no robot needed)
     fr3 camera [--source usb|ros]       camera preview: frames, rate, latency (no robot needed)
+    fr3 camera --detect                 ... with the AprilTags (and their poses) drawn
     fr3 calibrate intrinsics            camera intrinsics from the ChArUco board (no robot needed)
     fr3 calibrate hand-eye              camera pose in the robot base frame (board on the hand)
 
@@ -197,11 +198,22 @@ def cmd_camera(args, robot=None) -> int:
     import os
     import time
 
-    from arm_client.perception import Camera, CameraConfig, make_source
+    from arm_client.perception import Camera, CameraConfig, make_detector, make_source
+    from arm_client.perception.markers import draw_features
 
+    detector = None
+    if args.detect:
+        try:
+            detector = make_detector(args.detector)
+        except ImportError as e:
+            print(f"fr3 camera: {e} (pixi add --feature humble 'apriltag>=3.4.5,<4')", file=sys.stderr)
+            return 1
+        except (OSError, ValueError) as e:
+            print(f"fr3 camera: {e}", file=sys.stderr)
+            return 1
     try:
         config = CameraConfig.from_yaml(args.config, source=args.source)
-        camera = Camera(make_source(config))
+        camera = Camera(make_source(config), detector=detector)
         camera.start()
     except (OSError, ValueError, RuntimeError) as e:
         print(f"fr3 camera: {e}", file=sys.stderr)
@@ -219,10 +231,17 @@ def cmd_camera(args, robot=None) -> int:
             now = time.monotonic()
             if now - last_print >= 1.0:
                 print(camera.stats().summary())
+                result = camera.latest().result if detector is not None else None
+                if result is not None and not show:
+                    print("  " + (", ".join(f"id {p.id}: {np.linalg.norm(p.T_cam_marker[:3, 3]):.3f} m"
+                                            for p in result.get("marker_poses", [])) or "no markers"))
                 last_print = now
             if show:
                 sample = camera.latest()
-                image = sample.frame.image.copy()
+                if detector is not None and sample.result is not None:
+                    image = draw_features(sample.frame.image, sample.result, sample.frame.intrinsics)
+                else:
+                    image = sample.frame.image.copy()
                 cv2.putText(image, camera.stats().summary().split(", dropped")[0], (10, 24),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
                 cv2.imshow("fr3 camera", image)
@@ -508,6 +527,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seconds", type=float, default=None, help="stop after this long (default: q / Ctrl-C)")
     p.add_argument("--timeout", type=float, default=5.0, help="wait this long for the first frame [s]")
     p.add_argument("--no-window", action="store_true", help="print the stats only (e.g. over ssh)")
+    p.add_argument("--detect", action="store_true", help="run the detector (configs/perception/detector.yaml)")
+    p.add_argument("--detector", default=None, help="detector config (default: configs/perception/detector.yaml)")
 
     p = add("calibrate", None, "Calibrate the camera (intrinsics: no robot needed)")
     what = p.add_subparsers(dest="what", required=True, metavar="what")

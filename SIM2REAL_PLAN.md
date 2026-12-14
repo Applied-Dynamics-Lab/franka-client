@@ -99,12 +99,14 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
     ~exposure/2 + transfer + (JPEG encode/decode) + detection: tens of ms, i.e. 1-3 policy steps.
     The policy sees the block terms held from the last frame (30 or 60 Hz vs 50 Hz): rate, latency,
     noise and dropouts are measured at stage 0b and must be modelled in sim (colleague).
-  - **Method (first version):** AprilTag (36h11, `cv2.aruco`, pose from `solvePnP` IPPE) on the
+  - **Method (first version):** AprilTag (36h11, official `apriltag` library: 10x more exact corners
+    than `cv2.aruco`, DETECTOR_PLAN.md; pose from `solvePnP` IPPE) on the
     block's side (±x) face, camera looking along x so the pivot rotation (about the pivot edge,
     along x) is in the image plane and the fingertip (on the −y face) does not occlude it.
     Depth/plane fit or a learned detector later if tags are not enough.
   - **Extrinsics:** eye-to-hand calibration (tag on the fingertip, robot moved to N poses,
-    `FR3Kinematics` for the hand pose) → `T_base_cam` in `configs/perception/camera.yaml`.
+    the robot's FK for the hand pose) → `T_base_cam` in `configs/perception/calibration.yaml`
+    (`fr3 calibrate hand-eye`, ChArUco board on the hand; intrinsics first: `fr3 calibrate intrinsics`).
   - **Uses:** (1) **policy obs**: block position and tilt every step; (2) measure the manipulation
     point at reset (replaces or checks the touch-off; training assumes ±5 mm); (3) ground truth for
     scoring: tilt, slip, success, so `score()` runs on real runs; (4) reset checks: block placed
@@ -156,10 +158,12 @@ Client side first (2026-12-11); the server driver comes later.
 1. Client: `arm_client.perception`: `Frame`/`Intrinsics`, frame sources `usb` (`pyrealsense2`) and
    `ros` (`sensor_msgs` Image/CompressedImage + CameraInfo, own node and thread), `Camera` (worker
    thread, latest result + age, frame/drop/latency counters), config in `configs/perception/`.
-2. Client: tag detector (`cv2.aruco` AprilTag 36h11 + `solvePnP`) → `BlockTracker`: tag → block
-   pose (tag-on-block offset), tilt about the pivot edge, slip; tests on synthetic rendered tags.
-3. Client: extrinsic calibration script (tag on the fingertip, N robot poses), `T_base_cam` in
-   `configs/perception/camera.yaml`; a live preview (frames + detections, rate, latency).
+2. Client: tag detector: done (2026-12-14, DETECTOR_PLAN.md): `make_detector()` pipeline,
+   AprilTag 36h11 → marker poses with an ambiguity score; tests on synthetic rendered tags.
+   Next: `BlockTracker` stage: tag → block pose (tag-on-block offset), tilt about the pivot edge, slip.
+3. Client: calibration and preview: done (2026-12-14): `fr3 calibrate intrinsics` (ChArUco; D435
+   640x480 calibrated, rms 0.40 px), `fr3 calibrate hand-eye` → `T_base_cam` in
+   `configs/perception/calibration.yaml` (not yet run on the robot); `fr3 camera --detect`.
 4. Client: `fr3_gym` raw obs terms + staleness in `SafetyMonitor`; recorded in `robot.record()`
    streams (`block` stream always; images optionally, compressed, for re-processing).
 5. Mount the D435f (fixed, side view along x), USB 3 (check it enumerates as USB 3).

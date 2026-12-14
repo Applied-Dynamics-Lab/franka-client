@@ -161,3 +161,13 @@ def test_calibrate_hand_eye_needs_intrinsics_first(tmp_path, capsys):
     assert cli.main(["calibrate", "hand-eye", "--calibration", str(empty)], connect_fn=lambda ns: robot) == 1
     assert "fr3 calibrate intrinsics" in capsys.readouterr().err
     assert robot.shut_down
+
+
+def test_camera_detect_refuses_a_bad_detector_config_before_opening_the_camera(tmp_path, capsys, monkeypatch):
+    import arm_client.perception as perception
+
+    monkeypatch.setattr(perception, "make_source", lambda *a, **k: pytest.fail("camera opened"))
+    cfg = tmp_path / "detector.yaml"
+    cfg.write_text("stages:\n  - type: marker_poses\n    marker_size: null\n")
+    assert cli.main(["camera", "--detect", "--detector", str(cfg)], connect_fn=_no_robot) == 1
+    assert "marker_size" in capsys.readouterr().err

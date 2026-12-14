@@ -198,6 +198,17 @@ Follow the steps to install the project:
     Without access to adl-python, everything but `haptic` installs and works: you do not need the
     `external/adl-python` submodule (`git clone` does not fetch it).
 
+!!! info "Camera (RealSense D435) on WSL2"
+
+    1. Use a USB 3 cable and port (USB-C to C works). Over USB 2 the camera enumerates but sends no frames.
+    2. In Windows (admin PowerShell), once: `usbipd bind --busid <id>`; then each time:
+       `usbipd attach --wsl --busid <id>` (`usbipd list` shows the id). Check in WSL: `lsusb -t` shows `5000M`.
+    3. A custom WSL kernel needs USB/IP, USB video (UVC) and HID **built in** (`=y`), not as modules.
+    4. Add yourself to the `video` group (`sudo usermod -aG video $USER`, then `wsl --shutdown`):
+       without it the color sensor is missing.
+    5. Check: `pixi run -e humble fr3 camera` (frames, rate, latency), then `fr3 calibrate intrinsics`
+       (print `fr3 calibrate intrinsics --print-board board.png` at 100 %) and `fr3 camera --detect`.
+
 
 ## 5. Control the robot!
 1. Start the server
