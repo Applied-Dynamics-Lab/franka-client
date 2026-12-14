@@ -126,5 +126,63 @@ def test_calibration_yaml_round_trip(tmp_path):
     assert back.has_intrinsics and back.has_extrinsics and back.serial == "327122077310" and back.date
     np.testing.assert_allclose(back.K, calib.K)
     np.testing.assert_allclose(back.T_base_cam, calib.T_base_cam)
-    repo = CameraCalibration.load()
-    assert not repo.has_intrinsics and not repo.has_extrinsics
+    empty = tmp_path / "empty.yaml"
+    empty.write_text("width: null\nheight: null\nK: null\ndist: null\nrms: null\nT_base_cam: null\n")
+    assert not CameraCalibration.load(empty).has_intrinsics and not CameraCalibration.load(empty).has_extrinsics
+
+
+# -- hand-eye (eye-to-hand: camera fixed, board on the hand) ------------------------------------------
+
+
+def _hand_eye_data(n, rotate_axes="xyz", noise=(0.0005, np.deg2rad(0.2)), seed=7):
+    rng = np.random.default_rng(seed)  # own generator: the result does not depend on test order
+
+    T_base_cam = pose((0.9, -0.3, 0.5), euler(-1.9, 0.1, 1.4))
+    T_ee_board = pose((0.01, -0.02, 0.06), euler(0.1, -0.2, 0.3))
+    hand = []
+    for _ in range(n):
+        a = np.deg2rad(rng.uniform(-30, 30, 3)) * np.array([c in rotate_axes for c in "xyz"])
+        T_base_ee = pose((0.5 + rng.uniform(-0.15, 0.15), rng.uniform(-0.15, 0.15), 0.4 + rng.uniform(-0.15, 0.15)),
+                         euler(np.pi + a[0], a[1], a[2]))
+        T_cam_board = np.linalg.inv(T_base_cam) @ T_base_ee @ T_ee_board
+        T_cam_board[:3, 3] += rng.normal(0, noise[0], 3)
+        T_cam_board[:3, :3] = cv2.Rodrigues(rng.normal(0, noise[1], 3))[0] @ T_cam_board[:3, :3]
+        hand.append((T_base_ee, T_cam_board))
+    return T_base_cam, hand
+
+
+def test_hand_eye_recovers_camera_pose():
+    from arm_client.perception.calibration import HandEyeCalibration
+
+    truth, data = _hand_eye_data(20)
+    he = HandEyeCalibration()
+    for T_base_ee, T_cam_board in data:
+        he.add(T_base_ee, T_cam_board)
+    T, residual = he.solve()
+    # board-pose noise 0.5 mm / 0.2 deg: all OpenCV solvers give ~1.6 mm median, 2.7 mm p90 (20 seeds)
+    assert np.linalg.norm(T[:3, 3] - truth[:3, 3]) < 3e-3
+    angle = np.linalg.norm(cv2.Rodrigues(T[:3, :3].T @ truth[:3, :3])[0])
+    assert np.rad2deg(angle) < 0.5
+    assert residual["position_mm"] < 3.0 and residual["rotation_deg"] < 1.0
+
+
+def test_hand_eye_rejects_degenerate_motion():
+    from arm_client.perception.calibration import HandEyeCalibration
+
+    _, data = _hand_eye_data(15, rotate_axes="z")
+    he = HandEyeCalibration()
+    for T_base_ee, T_cam_board in data:
+        he.add(T_base_ee, T_cam_board)
+    with pytest.raises(ValueError, match="rotation"):
+        he.solve()
+
+
+def test_hand_eye_needs_enough_poses():
+    from arm_client.perception.calibration import HandEyeCalibration
+
+    _, data = _hand_eye_data(5)
+    he = HandEyeCalibration()
+    for T_base_ee, T_cam_board in data:
+        he.add(T_base_ee, T_cam_board)
+    with pytest.raises(ValueError, match="5 of 10"):
+        he.solve()

@@ -223,3 +223,64 @@ class IntrinsicCalibration:
         size = self.views[0].image_size
         rms, K, dist, _, _ = cv2.calibrateCamera(obj, img, size, None, None, flags=flags)
         return CameraCalibration(width=size[0], height=size[1], K=K, dist=dist.ravel(), rms=float(rms))
+
+
+class HandEyeCalibration:
+    """Eye-to-hand: camera fixed, board fixed on the hand → `T_base_cam`.
+
+    `add` pairs a hand pose (`T_base_ee`, from the robot) with the board pose seen at that moment
+    (`T_cam_board`). OpenCV's solver is eye-in-hand; fed with the inverted hand poses (`T_ee_base`)
+    it returns the camera in the base frame.
+    """
+
+    def __init__(self, min_poses: int = 10, min_rotation_deg: float = 5.0):
+        self.min_poses = min_poses
+        self.min_rotation_deg = min_rotation_deg
+        self.T_base_ee: list[NDArray] = []
+        self.T_cam_board: list[NDArray] = []
+
+    @property
+    def n_poses(self) -> int:
+        return len(self.T_base_ee)
+
+    def add(self, T_base_ee: NDArray, T_cam_board: NDArray) -> None:
+        self.T_base_ee.append(np.asarray(T_base_ee, float))
+        self.T_cam_board.append(np.asarray(T_cam_board, float))
+
+    def _rotation_spread(self) -> NDArray:
+        """RMS spread [deg] of the hand rotations (relative to the first) along their principal axes."""
+        import cv2
+
+        R0 = self.T_base_ee[0][:3, :3]
+        vecs = [cv2.Rodrigues(R0.T @ T[:3, :3])[0].ravel() for T in self.T_base_ee[1:]]
+        return np.rad2deg(np.linalg.svd(np.array(vecs), compute_uv=False) / np.sqrt(len(vecs)))
+
+    def solve(self, method: int | None = None) -> tuple[NDArray, dict]:
+        import cv2
+
+        if self.n_poses < self.min_poses:
+            raise ValueError(f"need more hand poses: {self.n_poses} of {self.min_poses}")
+        spread = self._rotation_spread()
+        if np.sum(spread >= self.min_rotation_deg) < 2:
+            raise ValueError(
+                f"hand rotation too small or about one axis only (spread {np.round(spread, 1)} deg): "
+                f"tilt the hand about at least two axes (RMS spread >= {self.min_rotation_deg:.0f} deg each)"
+            )
+        T_ee_base = [np.linalg.inv(T) for T in self.T_base_ee]
+        R, t = cv2.calibrateHandEye(
+            [T[:3, :3] for T in T_ee_base], [T[:3, 3] for T in T_ee_base],
+            [T[:3, :3] for T in self.T_cam_board], [T[:3, 3] for T in self.T_cam_board],
+            method=cv2.CALIB_HAND_EYE_DANIILIDIS if method is None else method,
+        )
+        T_base_cam = np.eye(4)
+        T_base_cam[:3, :3], T_base_cam[:3, 3] = R, t.ravel()
+        # the board is fixed on the hand: T_ee_board must come out the same from every pose
+        T_ee_board = [np.linalg.inv(Tb) @ T_base_cam @ Tc for Tb, Tc in zip(self.T_base_ee, self.T_cam_board)]
+        p = np.array([T[:3, 3] for T in T_ee_board])
+        R_mean = T_ee_board[0][:3, :3]
+        angles = [np.linalg.norm(cv2.Rodrigues(R_mean.T @ T[:3, :3])[0]) for T in T_ee_board]
+        residual = {
+            "position_mm": float(1e3 * np.linalg.norm(p - p.mean(0), axis=1).max()),
+            "rotation_deg": float(np.rad2deg(np.max(angles))),
+        }
+        return T_base_cam, residual
