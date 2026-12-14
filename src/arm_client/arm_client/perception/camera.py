@@ -21,15 +21,15 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar
+from typing import Generic, TypeVar
 
 import numpy as np
 
+from .detection import Detector
 from .frames import Frame
 from .sources import FrameSource
 
 T = TypeVar("T")
-Detector = Callable[[Frame], Any]
 
 logger = logging.getLogger(__name__)
 
