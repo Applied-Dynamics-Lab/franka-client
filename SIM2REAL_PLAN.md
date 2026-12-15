@@ -160,7 +160,8 @@ Client side first (2026-12-11); the server driver comes later.
    thread, latest result + age, frame/drop/latency counters), config in `configs/perception/`.
 2. Client: tag detector: done (2026-12-14, DETECTOR_PLAN.md): `make_detector()` pipeline,
    AprilTag 36h11 → marker poses with an ambiguity score; tests on synthetic rendered tags.
-   Next: `BlockTracker` stage: tag → block pose (tag-on-block offset), tilt about the pivot edge, slip.
+   `BlockTracker`: done (2026-12-15): tag → block pose and tilt in the base frame. Missing: slip (needs
+   the pivot edge and a reference pose). Test checklist: `experiments/pivot_sim2real/CAMERA_TEST.md`.
 3. Client: calibration and preview: done (2026-12-14): `fr3 calibrate intrinsics` (ChArUco; D435
    640x480 calibrated, rms 0.40 px), `fr3 calibrate extrinsics` → `T_base_cam` in
    `configs/perception/calibration.yaml` (not yet run on the robot); `fr3 camera --detect`.

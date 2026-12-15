@@ -446,6 +446,9 @@ def cmd_calibrate_extrinsics(args, robot) -> int:
     from arm_client.perception import Camera, CameraConfig, Pipeline, make_source
     from arm_client.perception.calibration import CameraCalibration, HandEyeCalibration
 
+    # this command only reads: a Robot republishes the first pose it saw at 100 Hz, which would pull
+    # the arm back while `fr3 teleop` moves it from another terminal
+    robot.set_target_streaming(True)
     try:
         calibration = CameraCalibration.load(args.calibration)
     except (OSError, ValueError) as e:
@@ -462,7 +465,7 @@ def cmd_calibrate_extrinsics(args, robot) -> int:
         print(f"fr3 calibrate: {e}", file=sys.stderr)
         return 1
     he = HandEyeCalibration(min_poses=min(args.poses, 10))
-    print("board fixed on the hand. Move the hand (Desk guiding or `fr3 teleop` in another terminal) to a\n"
+    print("board fixed on the hand. Move the hand (`fr3 teleop` in another terminal) to a\n"
           "new pose, board facing the camera, tilted differently each time; hold still and press Enter.")
     try:
         robot.wait_until_ready()

@@ -32,6 +32,9 @@ class FakeRobot:
     def home(self, time_to_home=None):
         self.calls.append(("home", time_to_home))
 
+    def set_target_streaming(self, enabled):
+        self.calls.append(("streaming", enabled))
+
     def move_to_joints(self, q, duration=None, max_joint_speed=0.3):
         self.calls.append(("move_to_joints", np.asarray(q), duration, max_joint_speed))
 
@@ -206,8 +209,9 @@ def test_calibrate_extrinsics_from_first_pose_to_saved_file(tmp_path, capsys, mo
     T_base_cam, T_ee_board = matrix([-100, 5, 80], [1.1, -0.3, 0.5]), matrix([5, -10, 20], [0.01, 0.02, 0.1])
     robot = FakeRobot()
     robot.wait_until_ready = lambda: None
+    robot.set_target_streaming = lambda enabled: state.update(silent=enabled)
     rng = np.random.default_rng(0)
-    state = {"T": matrix([180, 0, 0], [0.5, 0, 0.4]), "nudge": 0.0, "prompts": 0}
+    state = {"T": matrix([180, 0, 0], [0.5, 0, 0.4]), "nudge": 0.0, "prompts": 0, "silent": False}
 
     def fk():
         state["T"][0, 3] += state["nudge"]
@@ -231,6 +235,7 @@ def test_calibrate_extrinsics_from_first_pose_to_saved_file(tmp_path, capsys, mo
                              image_size=(640, 480), T_cam_board=np.linalg.inv(T_base_cam) @ state["T"] @ T_ee_board)
 
     def operator(prompt):                                            # moves the hand, then presses Enter
+        assert state["silent"], "the command republishes its first pose: it would fight fr3 teleop over the arm"
         state["prompts"] += 1
         state["nudge"] = 0.005 if state["prompts"] == 3 else 0.0     # still moving at the third one
         state["T"] = matrix(np.array([180, 0, 0]) + rng.uniform(-30, 30, 3), rng.uniform([0.4, -0.1, 0.3], [0.6, 0.1, 0.5]))
