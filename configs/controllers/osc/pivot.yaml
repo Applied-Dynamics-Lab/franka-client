@@ -29,10 +29,11 @@ gains.d_rot_z: -1.0
 gains.damping_ratio_pos: 0.7
 gains.damping_ratio_rot: 0.7
 
-# -- Feedforward: the policy sends pose targets only --
+# -- Feedforward: the pivot policy's force action (N, at the fingertip, added after the --
+# -- decoupled law as in training), sent by fr3_gym with each pose; zeroed when an episode ends --
 feedforward.twist: true
 feedforward.accel: true
-feedforward.wrench: false
+feedforward.wrench: true
 feedforward.timeout_ticks: 100
 
 # -- Nullspace posture: Q_READY, as the sim (not the posture at activation) --

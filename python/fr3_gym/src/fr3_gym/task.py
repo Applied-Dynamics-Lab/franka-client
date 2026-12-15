@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import Any
 
 import gymnasium as gym
@@ -15,8 +16,32 @@ from .state import Snapshot
 Q_READY = (0.0, -np.pi / 4, 0.0, -3 * np.pi / 4, 0.0, np.pi / 2, np.pi / 4)
 
 
+@dataclass(frozen=True)
+class Command:
+    """What a task sends at one step.
+
+    Attributes:
+        target: `(3,)` fingertip target, base frame [m].
+        force: `(3,)` feedforward force the robot applies at the fingertip, base frame [N]; None
+            sends no wrench (``osc_controller``'s ``feedforward.wrench`` may then stay off). The env
+            adds the moment that makes the net moment about the fingertip zero, and caps the norm
+            at ``SafetyLimits.max_feedforward_force``.
+    """
+
+    target: NDArray
+    force: NDArray | None = None
+
+
+def as_command(value) -> Command:
+    """A `Command` from a task's `target()`: a `Command` or a `(3,)` target."""
+    if isinstance(value, Command):
+        force = None if value.force is None else np.asarray(value.force, dtype=float)
+        return Command(np.asarray(value.target, dtype=float), force)
+    return Command(np.asarray(value, dtype=float))
+
+
 class Task(ABC):
-    """A task on the real arm: from a `Snapshot` to the policy's observation, from an action to a fingertip target.
+    """A task on the real arm: from a `Snapshot` to the policy's observation, from an action to a `Command`.
 
     The env owns the robot, the clock, safety and logging; the task owns everything specific
     (observation, action mapping, episode end). The fingertip orientation is held by the env.
@@ -28,6 +53,8 @@ class Task(ABC):
         observes_block: the policy observes the block (``snapshot.block``): the env then needs a
             camera, waits for the block at reset, and aborts when its estimate gets too old
             (``SafetyLimits.max_block_age``). Without it, a camera given to the env is only logged.
+        sends_force: `target()` returns `Command`s with a feedforward force: the env publishes a
+            wrench with every pose (zero when the command has none) and logs ``force``.
         observation_space, action_space: as in gymnasium.
     """
 
@@ -35,6 +62,7 @@ class Task(ABC):
     episode_time: float = 8.0
     start_q: tuple[float, ...] = Q_READY
     observes_block: bool = False
+    sends_force: bool = False
     observation_space: gym.Space
     action_space: gym.Space
 
@@ -46,12 +74,13 @@ class Task(ABC):
         reference), e.g. to measure the manipulation point.
 
         Returns:
-            `(3,)` the initial fingertip target.
+            `(3,)` the initial fingertip target (no feedforward force at reset).
         """
 
     @abstractmethod
-    def target(self, action, snapshot: Snapshot, target: NDArray, t: float) -> NDArray:
-        """`(3,)` the next fingertip target (base frame), from the action and the current target."""
+    def target(self, action, snapshot: Snapshot, target: NDArray, t: float) -> NDArray | Command:
+        """The next fingertip target (base frame) from the action and the current target: a `(3,)`
+        array, or a `Command` to add a feedforward force."""
 
     @abstractmethod
     def observe(self, snapshot: Snapshot, target: NDArray, t: float) -> Any:

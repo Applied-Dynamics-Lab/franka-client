@@ -27,6 +27,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.spatial.transform import Rotation
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,11 @@ class BlockObservation:
     n_tags: int
     error_px: float
     frames_since_visible: int = 0
+
+    @property
+    def R(self) -> NDArray:
+        """`(3, 3)` block orientation in the base frame (columns: block axes)."""
+        return Rotation.from_quat(self.block_quat).as_matrix()
 
     def obs(self) -> dict[str, NDArray | float]:
         """The terms in contact_lab's ``observe()`` names."""

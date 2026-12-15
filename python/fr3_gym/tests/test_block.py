@@ -1,41 +1,11 @@
 """The camera's block in fr3_gym: held values, age, slip reference, safety, logs, raw observation."""
 
-from types import SimpleNamespace as NS
-
 import numpy as np
 import pytest
-from fakes import FakeRobot, FakeTime
+from fakes import FakeCamera, FakeRobot, FakeTime
 from fr3_gym import BlockReader, FR3Env, SafetyLimits, SafetyMonitor, raw_observation
 from fr3_gym.tasks import ReachConfig, ReachTask
 from test_env import Log
-
-
-class FakeCamera:
-    """``latest()`` like arm_client's Camera running a BlockTracker; frames captured on demand."""
-
-    def __init__(self, time: FakeTime, latency: float = 0.03):
-        self.time = time
-        self.latency = latency
-        self.sample = None
-        self.seq = 0
-
-    def capture(self, visible=True, position=(0.45, 0.0, 0.325), tilt=0.0, edge_y=0.10):
-        self.seq += 1
-        nan = float("nan")
-        result = NS(
-            visible=visible,
-            position=np.asarray(position, float) if visible else np.full(3, nan),
-            quat=np.array([0.0, 0.0, 0.0, 1.0]) if visible else np.full(4, nan),
-            tilt=tilt if visible else nan,
-            edge_y=edge_y if visible else nan,
-            tag_ids=(0, 1) if visible else (),
-            error=0.3 if visible else nan,
-        )
-        frame = NS(stamp=1e9 + self.time.t - self.latency, seq=self.seq, received=self.time.t, latency=self.latency)
-        self.sample = NS(result=result, frame=frame, latency=self.latency + 0.003)
-
-    def latest(self):
-        return self.sample
 
 
 class BlockReach(ReachTask):
