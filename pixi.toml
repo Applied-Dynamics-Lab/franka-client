@@ -141,9 +141,14 @@ gymnasium = ">=1.0, <2"
 pyrealsense2 = ">=2.55, <3"
 # sim2real: the real FR3 as a gym environment (python/fr3_gym, see SIM2REAL_PLAN.md)
 fr3_gym = { path = "python/fr3_gym", editable = true }
+# run replays in Rerun + web index of the runs (python/fr3_viz)
+fr3_viz = { path = "python/fr3_viz", editable = true }
+rerun-sdk = ">=0.24"
 
 [feature.humble.tasks]
 test-gym = "pytest python/fr3_gym/tests" # fr3_gym, without a robot
+test-viz = "pytest python/fr3_viz/tests" # fr3_viz, on synthetic runs
+viz = "fr3-viz serve" # web index of the runs under experiments/ and data/, replays in Rerun
 
 # -----------------------------
 # MARK: Haptic

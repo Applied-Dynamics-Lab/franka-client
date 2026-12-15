@@ -1,0 +1,149 @@
+"""A run directory (``experiment_logger``: ``samples.mcap`` + ``metadata.json``) loaded for viewing.
+
+Robot runs (``Robot.record``, ``fr3_gym``) and contact_lab's sim runs share the stream layout the
+viewer uses: ``action`` (``target_*``, ``phase``), ``obs`` (``fingertip_*``, ``joint_q_*``, ...),
+``event`` (``label``). Robot runs add ``robot_state`` (``FrankaRobotState`` at the recording rate),
+``ee_wrench``, ``joint_states``, ... Times are the recording's ``ts`` [s]; the viewer's time 0 is
+the first ``action`` sample (the episode start), so a robot run and its sim line up.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+
+def is_run_dir(path: Path) -> bool:
+    return (path / "samples.mcap").is_file()
+
+
+def find_runs(roots, max_depth: int = 4) -> list[Path]:
+    """Run directories under `roots` (a run inside a run is not searched)."""
+    found = []
+
+    def walk(p: Path, depth: int):
+        if is_run_dir(p):
+            found.append(p)
+            return
+        if depth >= max_depth:
+            return
+        try:
+            children = sorted(c for c in p.iterdir() if c.is_dir() and not c.name.startswith("."))
+        except OSError:
+            return
+        for c in children:
+            walk(c, depth + 1)
+
+    for root in roots:
+        walk(Path(root).expanduser().resolve(), 0)
+    return found
+
+
+def columns(df: pd.DataFrame | None, prefix: str, n: int | None = None) -> np.ndarray | None:
+    """`(samples, n)` of the columns ``prefix_0 .. prefix_{n-1}`` (all of them if `n` is None), or None."""
+    if df is None:
+        return None
+    names = []
+    i = 0
+    while f"{prefix}_{i}" in df.columns and (n is None or i < n):
+        names.append(f"{prefix}_{i}")
+        i += 1
+    if not names or (n is not None and len(names) < n):
+        return None
+    return df[names].to_numpy(dtype=float)
+
+
+def column(df: pd.DataFrame | None, name: str) -> np.ndarray | None:
+    if df is None or name not in df.columns:
+        return None
+    return pd.to_numeric(df[name], errors="coerce").to_numpy(dtype=float)
+
+
+@dataclass
+class Run:
+    path: Path
+    metadata: dict
+    streams: dict[str, pd.DataFrame]
+    t0: float = 0.0
+    name: str = ""
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def load(cls, path) -> Run:
+        from experiment_logger import load_streams
+
+        path = Path(path).expanduser().resolve()
+        if not is_run_dir(path):
+            raise FileNotFoundError(f"{path} is not a run directory (no samples.mcap)")
+        meta_file = path / "metadata.json"
+        metadata = json.loads(meta_file.read_text()) if meta_file.is_file() else {}
+        streams = {k: v.sort_values("ts").reset_index(drop=True) for k, v in load_streams(path).items() if "ts" in v}
+        action = streams.get("action")
+        if action is not None and len(action):
+            t0 = float(action["ts"].iloc[0])
+        else:
+            t0 = min((float(v["ts"].iloc[0]) for v in streams.values() if len(v)), default=0.0)
+        return cls(path=path, metadata=metadata, streams=streams, t0=t0, name=metadata.get("name") or path.name)
+
+    def stream(self, name: str) -> pd.DataFrame | None:
+        df = self.streams.get(name)
+        return df if df is not None and len(df) else None
+
+    def times(self, name: str) -> np.ndarray | None:
+        df = self.stream(name)
+        return None if df is None else df["ts"].to_numpy(dtype=float) - self.t0
+
+    @property
+    def task(self) -> str:
+        """``reach``, ``pivot`` or ``generic``."""
+        meta = self.metadata
+        if meta.get("task") == "reach" or "reach_config" in meta:
+            return "reach"
+        if meta.get("runner") == "run_fr3.py" or meta.get("task") == "pivot":
+            return "pivot"
+        cfg = meta.get("config", {})
+        if isinstance(cfg, dict) and {"step_size", "move_size"} <= set(cfg):  # contact_lab's reach_test.py
+            return "reach"
+        return "generic"
+
+    @property
+    def is_robot(self) -> bool:
+        return self.stream("robot_state") is not None or "robot" in self.metadata
+
+    def joint_positions(self) -> tuple[np.ndarray, np.ndarray] | None:
+        """`(t, q (n, 7))` for the 3D robot: the robot state (all the recording), else the obs."""
+        rs = self.stream("robot_state")
+        if rs is not None:
+            q = np.stack([column(rs, f"measured_joint_state.position_{i}") for i in range(7)], axis=1) if "measured_joint_state.position_0" in rs else None
+            if q is not None:
+                return self.times("robot_state"), q
+        for name, prefix in (("obs", "joint_q"), ("joint_states", "position")):
+            q = columns(self.stream(name), prefix, 7)
+            if q is not None:
+                return self.times(name), q
+        return None
+
+    def events(self) -> list[tuple[float, str, str]]:
+        """`(t, label, details)` from the ``event`` stream."""
+        ev = self.stream("event")
+        if ev is None:
+            return []
+        out = []
+        for _, row in ev.iterrows():
+            label = str(row["label"]) if "label" in ev.columns and pd.notna(row["label"]) else "event"
+            details = ", ".join(f"{k}={row[k]}" for k in ev.columns if k not in ("ts", "label") and pd.notna(row[k]) and not str(k).startswith("fingertip"))
+            out.append((float(row["ts"]) - self.t0, label, details))
+        return out
+
+    def outcome(self) -> str:
+        """How the episode ended: the last event that is not ``reset`` (``truncated``, ``abort: ...``)."""
+        for _, label, details in reversed(self.events()):
+            if label == "abort":
+                return f"abort: {details.replace('reason=', '').split(', t=')[0]}"
+            if label not in ("reset", "tare", "event"):
+                return label
+        return "" if self.stream("action") is None else "completed"
