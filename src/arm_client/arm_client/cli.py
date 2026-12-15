@@ -13,7 +13,7 @@
     fr3 fk 0 -45 0 -135 0 90 45 --deg   end-effector pose at these joints (no robot needed)
     fr3 ik 0.4 0.0 0.3 --rpy 180 0 0    joints that reach this pose (no robot needed)
     fr3 camera [--source usb|ros]       camera preview: frames, rate, latency (no robot needed)
-    fr3 camera --detect                 ... with the AprilTags (and their poses) drawn
+    fr3 camera --detect                 ... with the AprilTags drawn and the block pose in the base frame
     fr3 calibrate intrinsics            camera intrinsics from the ChArUco board (no robot needed)
     fr3 calibrate extrinsics            fixed camera's pose in the robot base frame (board on the hand)
 
@@ -194,17 +194,41 @@ def cmd_fk(args, robot=None) -> int:
     return 0
 
 
+def _block_text(block) -> str:
+    if block is None:
+        return "block not seen"
+    x, y, z = 1e3 * block.T_base_block[:3, 3]
+    return f"block x {x:.1f} y {y:.1f} z {z:.1f} mm (base), tilt {np.rad2deg(block.tilt):.2f} deg"
+
+
+def _block_summary(blocks: list) -> str:
+    """Mean, spread and dropouts of the block over a run (meaningful while it does not move)."""
+    seen = [b for b in blocks if b is not None]
+    text = f"block seen in {len(seen)}/{len(blocks)} frames"
+    if seen:
+        p = 1e3 * np.array([b.T_base_block[:3, 3] for b in seen])
+        tilt = np.rad2deg([b.tilt for b in seen])
+        text += (f"\n  position {np.array2string(p.mean(0), precision=1, floatmode='fixed')} mm, "
+                 f"std {np.array2string(p.std(0), precision=2, floatmode='fixed')} mm"
+                 f"\n  tilt {tilt.mean():.2f} deg, std {tilt.std():.2f} deg")
+    return text
+
+
 def cmd_camera(args, robot=None) -> int:
     import os
     import time
 
     from arm_client.perception import Camera, CameraConfig, make_detector, make_source
+    from arm_client.perception.calibration import CameraCalibration
     from arm_client.perception.markers import draw_features
 
     detector = None
     if args.detect:
         try:
-            detector = make_detector(args.detector)
+            located = CameraCalibration.load().has_extrinsics
+            detector = make_detector(args.detector, branches={"block"} if located else ())
+            if not located:
+                print("no T_base_cam yet (fr3 calibrate extrinsics): tags in the camera frame only, no block pose")
         except (OSError, ValueError) as e:
             print(f"fr3 camera: {e}", file=sys.stderr)
             return 1
@@ -220,32 +244,40 @@ def cmd_camera(args, robot=None) -> int:
         import cv2
     print(f"camera source: {config.source} ({'window, q/Esc to quit' if show else 'no window, Ctrl-C to quit'})")
     start = last_print = time.monotonic()
+    blocks, last_frame = [], None  # one entry per processed frame, None when the block is not seen
     try:
         sample = camera.wait_until_ready(timeout=args.timeout)
         intr = sample.frame.intrinsics
         print(f"{intr.width}x{intr.height}, fx {intr.fx:.1f} fy {intr.fy:.1f} cx {intr.cx:.1f} cy {intr.cy:.1f}")
         while args.seconds is None or time.monotonic() - start < args.seconds:
             now = time.monotonic()
+            sample = camera.latest()
+            if sample.frame is not last_frame and sample.result is not None and "block" in sample.result:
+                blocks.append(sample.result["block"])
+            last_frame = sample.frame
             if now - last_print >= 1.0:
                 print(camera.stats().summary())
+                if blocks:
+                    print("  " + _block_text(blocks[-1]))
                 result = camera.latest().result if detector is not None else None
                 if result is not None and not show:
                     print("  " + (", ".join(f"id {p.id}: {np.linalg.norm(p.T_cam_marker[:3, 3]):.3f} m"
                                             for p in result.get("marker_poses", [])) or "no markers"))
                 last_print = now
             if show:
-                sample = camera.latest()
                 if detector is not None and sample.result is not None:
                     image = draw_features(sample.frame.image, sample.result, sample.frame.intrinsics)
                 else:
                     image = sample.frame.image.copy()
                 cv2.putText(image, camera.stats().summary().split(", dropped")[0], (10, 24),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+                if blocks:
+                    cv2.putText(image, _block_text(blocks[-1]), (10, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
                 cv2.imshow("fr3 camera", image)
                 if cv2.waitKey(15) & 0xFF in (ord("q"), 27):
                     break
             else:
-                time.sleep(0.05)
+                time.sleep(0.005)
     except TimeoutError as e:
         print(f"fr3 camera: {e}", file=sys.stderr)
         return 1
@@ -255,6 +287,8 @@ def cmd_camera(args, robot=None) -> int:
         camera.stop()
         if show:
             cv2.destroyAllWindows()
+    if blocks:
+        print(_block_summary(blocks))
     return 0
 
 

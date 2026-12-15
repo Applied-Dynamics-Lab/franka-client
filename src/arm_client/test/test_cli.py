@@ -188,3 +188,117 @@ def test_fresh_sample_counts_each_frame_once_across_a_timeout():
             return None if newer_than is not None and latest.frame is newer_than.frame else latest
 
     assert cli._fresh_sample(FakeCamera(), after=1.0, n=2, timeout=5.0) is s2
+
+
+def test_calibrate_extrinsics_from_first_pose_to_saved_file(tmp_path, capsys, monkeypatch):
+    """The whole command with the real camera thread; only the robot, the frames and the board pose are fake."""
+    import time
+
+    import arm_client.perception as perception
+    from arm_client.perception import Frame, FrameSource, Intrinsics
+    from arm_client.perception.calibration import BoardView, CameraCalibration
+
+    def matrix(rpy, t):
+        T = np.eye(4)
+        T[:3, :3], T[:3, 3] = Rotation.from_euler("xyz", rpy, degrees=True).as_matrix(), t
+        return T
+
+    T_base_cam, T_ee_board = matrix([-100, 5, 80], [1.1, -0.3, 0.5]), matrix([5, -10, 20], [0.01, 0.02, 0.1])
+    robot = FakeRobot()
+    robot.wait_until_ready = lambda: None
+    rng = np.random.default_rng(0)
+    state = {"T": matrix([180, 0, 0], [0.5, 0, 0.4]), "nudge": 0.0, "prompts": 0}
+
+    def fk():
+        state["T"][0, 3] += state["nudge"]
+        return Pose(state["T"][:3, 3].copy(), Rotation.from_matrix(state["T"][:3, :3]))
+
+    robot.fk = fk
+
+    class Source(FrameSource):
+        def start(self): ...
+        def stop(self): ...
+        def read(self, timeout=1.0):
+            time.sleep(0.005)
+            return Frame(np.zeros((480, 640), np.uint8), Intrinsics.from_pinhole(600, 600, 320, 240, 640, 480),
+                         stamp=time.time(), received=time.monotonic())
+
+    class Board:
+        requires, provides = None, "board"
+
+        def __call__(self, frame, upstream):
+            return BoardView(corners=np.zeros((24, 2)), ids=np.arange(24), object_points=np.zeros((24, 3)),
+                             image_size=(640, 480), T_cam_board=np.linalg.inv(T_base_cam) @ state["T"] @ T_ee_board)
+
+    def operator(prompt):                                            # moves the hand, then presses Enter
+        state["prompts"] += 1
+        state["nudge"] = 0.005 if state["prompts"] == 3 else 0.0     # still moving at the third one
+        state["T"] = matrix(np.array([180, 0, 0]) + rng.uniform(-30, 30, 3), rng.uniform([0.4, -0.1, 0.3], [0.6, 0.1, 0.5]))
+        return ""
+
+    monkeypatch.setattr(perception, "make_source", lambda config: Source())
+    monkeypatch.setattr(cli, "_charuco_stage", lambda path, calibration: Board())
+    monkeypatch.setattr("builtins.input", operator)
+    file = tmp_path / "calibration.yaml"
+    CameraCalibration(width=640, height=480, K=np.eye(3), dist=np.zeros(5)).save(file)
+
+    assert cli.main(["calibrate", "extrinsics", "--poses", "10", "--calibration", str(file), "--yes"],
+                    connect_fn=lambda ns: robot) == 0
+    assert state["prompts"] == 11 and "the hand moved" in capsys.readouterr().out
+    saved = CameraCalibration.load(file)
+    np.testing.assert_allclose(saved.T_base_cam, T_base_cam, atol=1e-6)
+    assert saved.has_intrinsics and saved.hand_eye_residual["position_mm"] < 1e-3
+    assert robot.shut_down
+
+
+def test_block_summary_gives_spread_and_dropouts():
+    from types import SimpleNamespace
+
+    def block(x, tilt):
+        T = np.eye(4)
+        T[0, 3] = x
+        return SimpleNamespace(T_base_block=T, tilt=np.deg2rad(tilt))
+
+    text = cli._block_summary([block(0.450, 10.0), None, block(0.452, 12.0), None])
+    assert "seen in 2/4 frames" in text and "451.0" in text and "1.00" in text and "11.00" in text
+    assert "0/2" in cli._block_summary([None, None])
+
+
+def test_camera_detect_prints_the_block_in_the_base_frame(tmp_path, capsys, monkeypatch):
+    import time
+
+    import arm_client.perception as perception
+    import cv2
+    from arm_client.perception import Frame, FrameSource, Intrinsics
+    from arm_client.perception import calibration as calibration_module
+    from arm_client.perception.calibration import CameraCalibration
+
+    tag = cv2.aruco.generateImageMarker(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11), 20, 80)
+    image = np.full((480, 640), 255, np.uint8)
+    image[200:280, 280:360] = tag                                    # 80 px, 40 mm, f 600: 0.30 m away, centred
+    image = np.clip(image + np.random.default_rng(0).normal(0, 2, image.shape), 0, 255).astype(np.uint8)
+
+    class Source(FrameSource):
+        def start(self): ...
+        def stop(self): ...
+        def read(self, timeout=1.0):
+            time.sleep(0.02)
+            return Frame(image, Intrinsics.from_pinhole(600, 600, 319.5, 239.5, 640, 480), stamp=time.time(),
+                         received=time.monotonic())
+
+    T_base_cam = np.eye(4)                                           # looks along -x from x = 0.8 m
+    T_base_cam[:3, :3], T_base_cam[:3, 3] = [[0, 0, -1], [1, 0, 0], [0, -1, 0]], [0.8, 0.0, 0.33]
+    file, detector = tmp_path / "calibration.yaml", tmp_path / "detector.yaml"
+    K = Intrinsics.from_pinhole(600, 600, 319.5, 239.5, 640, 480).K
+    CameraCalibration(width=640, height=480, K=K, dist=np.zeros(5), T_base_cam=T_base_cam).save(file)
+    detector.write_text("stages:\n  - {type: apriltags}\n  - {type: marker_poses, marker_size: 0.04}\n"
+                        "  - {type: block, branch: block, size_x: 0.1, tags: {20: '+x'}}\n")
+    monkeypatch.setattr(perception, "make_source", lambda config: Source())
+    monkeypatch.setattr(calibration_module, "default_calibration_path", lambda: file)
+
+    argv = ["camera", "--detect", "--detector", str(detector), "--no-window", "--seconds", "1.3"]
+    assert cli.main(argv, connect_fn=_no_robot) == 0
+    out = capsys.readouterr().out
+    position = [float(v) for v in out.split("position [")[1].split("]")[0].split()]
+    np.testing.assert_allclose(position, [450, 0, 330], atol=2.5)    # 0.8 - 0.30 (tag) - 0.05 (half the block)
+    assert "block x" in out and "block seen in" in out

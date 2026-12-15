@@ -77,10 +77,12 @@ class Pipeline:
 
 def _stage_types() -> dict[str, type]:
     # imported here: the stage modules import Frame from this package
+    from .block import BlockTracker
     from .calibration import CharucoStage
     from .markers import AprilTagStage, MarkerPoseStage
 
-    return {"apriltags": AprilTagStage, "marker_poses": MarkerPoseStage, "charuco": CharucoStage}
+    return {"apriltags": AprilTagStage, "marker_poses": MarkerPoseStage, "block": BlockTracker,
+            "charuco": CharucoStage}
 
 
 def detector_from_dict(data: dict, branches: Collection[str] = (), calibration=None) -> Pipeline:

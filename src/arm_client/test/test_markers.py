@@ -190,3 +190,16 @@ def test_draw_features_draws_on_a_copy():
     assert out.shape == (480, 640, 3)
     assert np.any(out != cv2.cvtColor(img, cv2.COLOR_GRAY2BGR))
     np.testing.assert_array_equal(img, before)
+
+
+def test_a_pose_that_does_not_fit_the_corners_is_dropped():
+    from arm_client.perception.markers import Marker, MarkerPoseStage
+
+    # exactly frontal, no noise: OpenCV's IPPE returns the identity (seen from behind), 56 px off
+    corners = np.array([[279.5, 199.5], [359.5, 199.5], [359.5, 279.5], [279.5, 279.5]])
+    intr = Intrinsics.from_pinhole(600, 600, 319.5, 239.5, W, H)
+    blank = Frame(np.zeros((H, W), np.uint8), intr, stamp=0.0, received=0.0)
+    assert MarkerPoseStage(marker_size=0.04)(blank, [Marker(id=1, corners=corners)]) == []
+    noisy = corners + np.random.default_rng(0).normal(0, 0.02, corners.shape)
+    (p,) = MarkerPoseStage(marker_size=0.04)(blank, [Marker(id=1, corners=noisy)])
+    np.testing.assert_allclose(p.T_cam_marker[:3, 3], [0, 0, 0.3], atol=1e-3)

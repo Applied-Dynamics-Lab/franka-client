@@ -61,11 +61,10 @@ SIZED = {
 }
 
 
-def test_repo_detector_config_needs_measured_sizes():
+def test_repo_detector_config_loads():
     from arm_client.perception import make_detector
 
-    with pytest.raises(ValueError, match="marker_size"):
-        make_detector()
+    assert [s.provides for s in make_detector().stages] == ["markers", "marker_poses"]
 
 
 def test_branches_are_built_only_on_request():

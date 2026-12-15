@@ -106,12 +106,15 @@ class MarkerPoseStage:
         sizes: edge [m] per id.
         calibration: `CameraCalibration` (or anything with width, height, K, dist); used when its
             image size matches the frame's, else the frame's intrinsics.
+        max_error: poses with a larger reprojection error [px] are dropped (IPPE returns garbage for an
+            exactly frontal marker).
     """
 
     requires = "markers"
     provides = "marker_poses"
 
-    def __init__(self, marker_size: float | None = None, sizes: dict[int, float] | None = None, calibration=None):
+    def __init__(self, marker_size: float | None = None, sizes: dict[int, float] | None = None, calibration=None,
+                 max_error: float = 3.0):
         self.sizes = {int(k): float(v) for k, v in (sizes or {}).items()}
         self.marker_size = None if marker_size is None else float(marker_size)
         if self.marker_size is None and not self.sizes:
@@ -119,6 +122,7 @@ class MarkerPoseStage:
         if any(v <= 0 for v in [*self.sizes.values(), *([self.marker_size] if self.marker_size is not None else [])]):
             raise ValueError("marker_poses: marker sizes must be > 0")
         self.calibration = calibration
+        self.max_error = max_error
         self._warned = False
 
     def _intrinsics(self, frame: Frame) -> tuple[NDArray, NDArray | None]:
@@ -149,6 +153,8 @@ class MarkerPoseStage:
             if n == 0:
                 continue
             errs = np.asarray(errs, float).ravel()
+            if not errs[0] <= self.max_error:  # also drops NaN
+                continue
             if n == 1:
                 ambiguity = 0.0
             else:
