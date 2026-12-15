@@ -369,9 +369,14 @@ camera is modelled in training.
   §7 added; nothing on the robot side changed yet.
 - 2026-12-15 (later): deploy path changed: the pivot script lives in adl-python and drives
   `FR3Env` (decisions 8, 9); no `PivotTask` / `pivot_core` copy in franka-client.
-- Next: `fr3_gym` `TargetTask`, force action, tare, motion helpers, interface contract +
-  `fr3_gym.testing`; `pivot.yaml` (`feedforward.wrench: true`); then `run_fr3.py` in adl-python;
-  server `ee_offset`, camera stage 0b.
+- 2026-12-15: `fr3_gym` side done, offline tests only (35 pass): `TargetTask`, `Command` with
+  feedforward force (zero moment about the fingertip, capped, zeroed at every episode end),
+  `tare`, `move_to_start` / `move_fingertip` / `reset(in_place)` / `end_episode`, `step(log=)`,
+  `fr3_gym.checks` (`check_ft`, `check_ff`), `fr3_gym.testing`, interface contract
+  `python/fr3_gym/README.md`; `pivot.yaml` `feedforward.wrench: true`. Client items 1-6 ✓
+  (offline); 7 (pixi task) waits for `run_fr3.py`.
+- Next: `run_fr3.py` in adl-python (colleague or us on a branch); server `ee_offset`; stage 0b
+  (camera) and stage 2 (`check_ft`, `check_ff`) on the robot.
 
 ## 7. Open after the 2026-12-10 training update
 
