@@ -62,7 +62,6 @@ SIZED = {
 
 
 def test_repo_detector_config_needs_measured_sizes():
-    pytest.importorskip("apriltag")  # shortcut: until apriltag is in the humble env
     from arm_client.perception import make_detector
 
     with pytest.raises(ValueError, match="marker_size"):
@@ -70,7 +69,6 @@ def test_repo_detector_config_needs_measured_sizes():
 
 
 def test_branches_are_built_only_on_request():
-    pytest.importorskip("apriltag")  # shortcut: until apriltag is in the humble env
     from arm_client.perception.detection import detector_from_dict
 
     assert [s.provides for s in detector_from_dict(SIZED).stages] == ["markers", "marker_poses"]
@@ -103,7 +101,6 @@ def test_make_detector_rejects_bad_order_and_unknown_keys():
 
 
 def test_pipeline_on_blank_frame_returns_empty_features():
-    pytest.importorskip("apriltag")  # shortcut: until apriltag is in the humble env
     import time
 
     from arm_client.perception import Camera, FrameSource

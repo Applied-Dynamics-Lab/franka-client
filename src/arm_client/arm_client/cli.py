@@ -205,9 +205,6 @@ def cmd_camera(args, robot=None) -> int:
     if args.detect:
         try:
             detector = make_detector(args.detector)
-        except ImportError as e:
-            print(f"fr3 camera: {e} (pixi add --feature humble 'apriltag>=3.4.5,<4')", file=sys.stderr)
-            return 1
         except (OSError, ValueError) as e:
             print(f"fr3 camera: {e}", file=sys.stderr)
             return 1

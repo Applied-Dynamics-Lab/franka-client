@@ -1,15 +1,11 @@
 """arm_client.perception.markers without a camera: AprilTag stage and marker poses on rendered tags."""
 
-import importlib.util
-
 import cv2
 import numpy as np
 import pytest
 from arm_client.perception import Frame, Intrinsics
 from arm_client.perception.markers import AprilTagStage, marker_object_points
 
-# shortcut: skipped until `apriltag` is in the humble env (pixi add needs adl-python access); then drop
-needs_apriltag = pytest.mark.skipif(importlib.util.find_spec("apriltag") is None, reason="apriltag not installed")
 W, H = 640, 480
 INTR = Intrinsics.from_pinhole(606.1, 606.1, 309.7, 245.0, W, H)   # the D435 at 640x480 (factory)
 DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
@@ -57,7 +53,6 @@ def frame(img):
     return Frame(img, INTR, stamp=0.0, received=0.0)
 
 
-@needs_apriltag
 def test_detects_rendered_tag_with_opencv_corner_convention():
     T = pose((0.02, -0.01, 0.40), (np.pi + 0.3, -0.2, 0.1))
     img, corners = render_tag(7, 0.04, T, INTR)
@@ -67,20 +62,17 @@ def test_detects_rendered_tag_with_opencv_corner_convention():
     np.testing.assert_allclose(m.corners, corners, atol=0.15)
 
 
-@needs_apriltag
 def test_blank_frame_gives_no_markers():
     img = np.clip(140 + np.random.default_rng(1).normal(0, 2, (H, W)), 0, 255).astype(np.uint8)
     assert AprilTagStage()(frame(img), None) == []
 
 
-@needs_apriltag
 def test_marker_cut_by_image_border_is_not_detected():
     img, corners = render_tag(7, 0.04, pose((0.21, 0.0, 0.40), (np.pi, 0, 0)), INTR)
     assert corners[:, 0].max() > W                                     # half of it is outside the image
     assert AprilTagStage()(frame(img), None) == []
 
 
-@needs_apriltag
 def test_color_frame_and_two_tags_sorted_by_id():
     img, _ = render_tag(9, 0.04, pose((-0.08, 0.0, 0.45), (np.pi, 0.1, 0)), INTR)
     img, _ = render_tag(3, 0.04, pose((0.08, 0.0, 0.45), (np.pi, -0.1, 0)), INTR, image=img, seed=1)
@@ -88,7 +80,6 @@ def test_color_frame_and_two_tags_sorted_by_id():
     assert [m.id for m in markers] == [3, 9]
 
 
-@needs_apriltag
 def test_unknown_family_raises():
     with pytest.raises(ValueError):
         AprilTagStage(family="tag99h9")
@@ -107,7 +98,6 @@ def _exact_marker(marker_id, size, T, intr=INTR, dist=None):
     return Marker(id=marker_id, corners=project(marker_object_points(size), T, intr, dist))
 
 
-@needs_apriltag
 def test_pose_of_rendered_tag_matches_truth():
     from arm_client.perception import Pipeline
     from arm_client.perception.markers import MarkerPoseStage
@@ -151,7 +141,6 @@ def test_pose_stage_needs_a_positive_size():
         MarkerPoseStage(sizes={3: -0.01})
 
 
-@needs_apriltag
 def test_frontal_marker_reports_ambiguity():
     from arm_client.perception import Pipeline
     from arm_client.perception.markers import MarkerPoseStage

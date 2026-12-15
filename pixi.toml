@@ -132,6 +132,7 @@ ros-humble-foxglove-bridge = "*"
 colcon-common-extensions = "*"
 rosdep = "*"
 libstdcxx-ng = "*"
+apriltag = ">=3.4.5,<4" # tag detector of arm_client.perception (official AprilTag 3)
 
 [feature.humble.pypi-dependencies]
 viser = ">=1.0.16, <2"
