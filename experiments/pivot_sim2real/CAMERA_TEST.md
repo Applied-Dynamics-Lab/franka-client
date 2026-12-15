@@ -1,7 +1,13 @@
 # Camera test (stage 0b): checklist
 
 Camera fixed, looking along the base x axis at the block's side face, about 0.5 m away. All commands
-run from the repository root, in WSL. Pass criteria: [SIM2REAL_PLAN.md](../../SIM2REAL_PLAN.md) §4.
+run in WSL from the checkout of `feat/aruco-pose-estimation` (`main` does not have them yet):
+
+```bash
+cd ~/ros2_ws/src/franka-client/.claude/worktrees/aruco-pose-estimation
+```
+
+Pass criteria: [SIM2REAL_PLAN.md](../../SIM2REAL_PLAN.md) §4.
 
 ## 1. Prepare (no robot)
 
@@ -44,6 +50,10 @@ and how many frames saw the block. Run it once per row:
 | on a known wedge, +y side up | + wedge angle | | | | | |
 | standing | ±90° | | | | | |
 | fingertip in front of the −y face | still seen | | | | | |
+
+Latency may read `n/a`: over USB/IP many frame stamps are ahead of the clock and are not counted.
+Best case to compare with (rendered frames, 20 cm block, 0.5 m): 95 % of frames within 1.5 mm and 0.05°,
+worst 4 mm.
 
 - [ ] Position ±3 mm, tilt ±1°. Jumps of several mm between frames: pose flip, move the camera closer.
 - [ ] Commit `configs/perception/calibration.yaml` and `detector.yaml`.
