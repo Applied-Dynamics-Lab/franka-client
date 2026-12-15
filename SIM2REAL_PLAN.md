@@ -1,43 +1,53 @@
 # Sim2Real plan: nonprehensile pivot on the FR3
 
-Status: implementation started (2026-12-09): `fr3_gym` core + `ReachTask` (stage 1), see §6. Branch `feat/client-api` (franka-client), franka-server `osc_ctrl`.
-Source of the task: adl-python `feat/newton-bristle` (a6a349b, 2026-11-25, WIP), package
-`contact_lab` (`tasks/pivot/{task,learning}.py`, `control.py`) and `projects/nonprehensile/`
-(`TODO.md` "Sim-to-real" lists the same four steps as below). The final policy and training code
-are still being changed by the colleague; this plan fixes the **interface** so both sides can move.
+Status: implementation started (2026-12-09): `fr3_gym` core + `ReachTask` (stage 1), camera
+(2026-12-11), see §6. **Updated 2026-12-15 to the training code of 2026-12-10** (§1, §7).
+franka-client branch `feat/pivot-sim2real`; franka-server `feat/osc-contact-limit` (+ local
+`feat/pivot-sim2real`).
+Source of the task: adl-python `feat/newton-bristle` at **2e8da63** (2026-12-10):
+`contact_lab.tasks.pivot.learning_force` (force-action learner, ablation configs),
+`isaaclab_ablation_env.py`, `camera.py` (simulated camera), and the colleague's FR3 deploy folder
+`projects/nonprehensile/deploy/` (`pivot_core.py` numpy mirror of the policy interface,
+`run_policy.py`, `export_policy.py` → `.npz`, `block_pose.py`, `check_sim_parity.py`,
+`sim_counterpart.py`, `config/hardware.yaml`). The policy deployed is the **Stage 4 deploy
+policy** (`pivot_core.OBS_TERMS`). Earlier 30-dim / 3-D action interface (a6a349b): obsolete.
 
 ## 1. What has to be reproduced on the robot
 
-| Sim (contact_lab, 30-dim deployable obs) | Real robot | Where |
-|---|---|---|
-| Fingertip: sphere r 15 mm, 5 cm past `fr3_hand_tcp` (0.2604 m from link7), μ ≈ 1.5 | 3D-printed tip + rubber cover; measure true offset | hardware |
-| Block 20×10×5 cm, 0.2 kg, μ_block 0.3; table μ 0.8 (pivot edge needs ≥ 0.57) | block + table surface to match, measure μ | hardware |
-| Table top at **z = 0.30 m in the robot base frame**, block at (0.45, 0) | real table height vs. base; obs uses absolute q, so either a platform or retrain at the real height | deferred |
-| Policy 50 Hz, action 3-D Δ fingertip target ×1 cm, `next_target`: lead ≤ 3 cm, workspace box | same, in Python, **bit-identical to `next_target`** | client |
-| Inertia-decoupled OSC on the fingertip, Kp 600 1/s² (pos and rot), critical damping, null space → `Q_READY` (25 / 10), orientation held at reset, 500 Hz | `osc_controller` (server, 1 kHz) with matching preset | server |
-| Obs: q, dq (raw), last action, flange wrench in link7 frame (/5 N, /0.5 N·m, clip ±3), fingertip − point (/0.1), target − fingertip (/0.03), tilt cmd π/2 | 1 kHz joint states, FK to fingertip, wrench from `O_F_ext_hat_K` (no F/T sensor), point measured once | client |
-| Manipulation point measured once per episode (±5 mm noise in training) | jig at a known pose + fingertip touch-off | client |
-| Episode 8 s, start at `approach_configuration` q0 (in run `config.json`) | `move_to_joints(q0)` via JTC, then switch to OSC | client |
-| Policy: rsl_rl TorchScript `exported/policy.pt` (30 → 3) | `torch.jit.load`, CPU | client |
-| Obs (to add, 2026-12-11): block position and tilt, exact and fresh every policy step | camera (D435f) + AprilTag: 30-60 Hz, tens of ms old, noisy, can drop out | client (`arm_client.perception`) |
+The Stage 4 deploy policy, as `pivot_core.py` mirrors it (all positions in the **sim frame**: the
+robot base frame shifted so the table top is at the policy's `table_top_z`, default 0.30 m):
 
-Not in sim today, all real: joint friction (zeroed on purpose), wrench noise/bias/latency (sim
-wrench is exact and taken at the fingertip centre), command/obs latency, torque rate limit, and
-for the block terms: camera rate, latency, noise and dropouts (occlusion by the fingertip). Seeds
-peaked at 5-120 N push force in sim, so force limiting on the robot is required.
+| Sim (contact_lab @ 2e8da63, `pivot_core`) | Real robot | Where |
+|---|---|---|
+| Fingertip: sphere r 15 mm, 5 cm past `fr3_hand_tcp` (0.1534 m from the flange) | 3D-printed tip + rubber cover; measure the true offset | hardware |
+| Block **randomized per episode**: height 1-5 cm, sides 5-15 cm, mass 0.05-0.30 kg, μ fingertip 0.3-0.8, μ table 0.45-0.8, infeasible blocks redrawn; centre x 0.35-0.55, near face y −0.15..−0.05 (sim frame) | one block (or a few) inside those ranges, size given per run (`size` is a policy input); μ measured | hardware |
+| Table top at the policy's `table_top_z` (export meta; 0.30 for older ones); positions shifted into the sim frame, **joint angles not** | measure the real table height; train at it (or raise the block on a platform) so `q` stays in distribution | colleague + hardware |
+| Policy 50 Hz. **Action 6-D**: fingertip setpoint step 5 mm × a[:3] (`next_target`: lead ≤ 2 cm per axis, workspace (0.25..0.65, −0.25..0.25, table+0.016..table+0.30)) + **feedforward force** 10 N × a[3:] (max 17.3 N), at the fingertip, linear axes only | `pivot_core.next_target`; force on `/fr3/target_wrench` (`feedforward.wrench: true`), with the moment that makes the net moment about the fingertip zero while the controller tracks the hand TCP (none once `ee_offset` is the fingertip) | client + server preset |
+| Inertia-decoupled OSC on the fingertip, Kp 600 1/s² on 6 axes, **critical damping (ζ 1.0)**, null space → `Q_READY` (25 / 10), orientation held, 500 Hz; feedforward force added in N after the decoupled law | `osc_controller` (1 kHz), `pivot.yaml`; same force law (`osc_controller.cpp`: `wrench += ff_wrench` after Λ(...)) | server |
+| **Obs 48-D** (`OBS_TERMS`): q (7), 0.1·qd (7), fingertip (3), previous action clipped (6), flange F/T `tanh(F/10 N)`, `tanh(T/1 N m)` (6; force on the robot, flange frame, torque about the flange; sim noise 0.5 N / 0.05 N m), camera: fingertip − block centre (3), block x and y axes (6), tilt (1), block lin. vel. (3), 0.1·ang. vel. (3), block size / 0.15 (3) | `FrankaRobotState` (1 kHz, one message: q, dq, `O_T_EE`, `O_F_ext_hat_K`), **wrench tare** at the start pose, camera → `pivot_core.CameraSampler` | client |
+| Simulated camera: a frame every 2nd step (25 Hz), latency up to ~100 ms (drawn per frame), noise 0.5 mm / 0.005 rad; newest arrived frame held; velocities by finite differences between the last two frames over their capture interval | D435f + tags (`arm_client.perception`), capture stamps; the real latency replaces the simulated one; measure the real noise (stage 0b) | client |
+| Start: ready pose `Q_READY`, or **low**: fingertip 1-3 cm in front of the near face at push height (half the block height, ≥ r + 1 mm), from the camera's block pose | `move_to_joints(Q_READY)`, OSC, setpoint walked to the low start (no force), tare, then the policy | client |
+| Episode 400 steps (8 s). Success: tilt within 10° of 90° for 10 steps; failure: tilt > 135°, pivot-edge slip > 0.10 m (wrong face: sim only) | `pivot_core.EpisodeMonitor` on the camera's pose; camera lost (> ~0.25 s without a frame) aborts | client |
+| Policy: numpy `.npz` (`export_policy.py`: normaliser + MLP + metadata incl. `table_top_z`, checked against `policy.pt`) | `pivot_core.Policy`, **no torch on the robot side** | client |
+
+Not in sim, all real: joint friction (zeroed on purpose), wrench estimate bias/latency (sim F/T
+is noisy but exact otherwise), command latency, torque rate limit; the camera's real noise
+(synthetic estimate 1.7 mm RMS along the camera axis at 1280×720, more than the 0.5 mm trained)
+and dropouts. Force: a full 2 cm lead alone commands ~Λ·Kp·e ≈ 4.6·600·0.02 ≈ 55 N, plus up to
+17 N feedforward: set the contact limit from the sim's force distribution (§7).
 
 ## 2. Architecture
 
 ```
  client PC (franka-client)                                 mini-PC (franka-server)
  ┌────────────────────────────────────────────┐            ┌──────────────────────────────┐
- │ experiments/pivot_sim2real/run.py          │            │ osc_controller  (1 kHz, RT)  │
- │  └ fr3_gym: FR3Env + PivotTask (50 Hz)     │ target_pose│  Λ(Kp e + Kd ė), posture,    │
+ │ adl-python deploy/run_fr3.py (humble env)  │            │ osc_controller  (1 kHz, RT)  │
+ │  └ pivot_core + FR3Env (fr3_gym, 50 Hz)    │ target_pose│  Λ(Kp e + Kd ė), posture,    │
  │     raw obs ← Robot state (1 kHz q,dq,     │ ─────────► │  contact limit, Δτ lim,      │
  │                   O_F_ext_hat_K, FK)       │            │  error clamp, collision thr. │
  │            ← block pose / tilt ◄─┐         │ ◄───────── │ joint_states 1 kHz,          │
- │     policy.pt (torch.jit, CPU)   │         │  state     │ franka_robot_state, ee_state │
- │     next_target (contact_lab)    │         │            ├──────────────────────────────┤
+ │     policy .npz (numpy, CPU)     │         │  state     │ franka_robot_state, ee_state │
+ │     next_target (pivot_core)     │         │            ├──────────────────────────────┤
  │     SafetyMonitor, robot.record  │         │ ◄───────── │ realsense2_camera (D435f,USB)│
  │  arm_client.perception: Camera ──┘         │ color JPEG │  color + camera_info only,   │
  │   source: "ros" (mini-PC driver) or        │ +camera_   │  non-RT cores, no processing │
@@ -50,12 +60,27 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
   real time; this follows the repo rule (no torque-level logic in the client). No new message types:
   the client sends the fingertip target as an EE `target_pose` (fixed orientation), which the
   existing `osc_controller` already takes.
-- **One source of truth for the task maths.** `next_target`, `policy_observation`,
-  `manipulation_point`, the scales and `config.json` loading must come from `contact_lab`, not be
-  copied. Today `learning.py` imports `newton_env` at module level, so importing it pulls Newton/warp.
-  Ask the colleague for a dependency-light module (numpy only, e.g. `contact_lab.tasks.pivot.deploy`)
-  that `learning.py` itself uses. The client pins it by `rev` in a new pixi `sim2real` feature, the
-  same way `haptic` pins pyrim (envs without adl-python access stay installable).
+- **The pivot code lives in adl-python, the robot code in franka-client** (decided 2026-12-15).
+  - adl-python (`projects/nonprehensile/deploy/`, the colleague's folder) owns everything
+    pivot-specific: `pivot_core` (observation, `next_target`, `CameraSampler`, `EpisodeMonitor`,
+    `Policy`, constants), the sim-frame offset, the episode procedure and the run summaries for
+    `sim_counterpart.py`. A new script there (`run_fr3.py`, replacing `run_policy.py`'s
+    `Hardware` class) creates `FR3Env` and steps it. `pivot_core` stays the single copy:
+    `check_sim_parity.py` checks it against the training env (48-D obs to 1e-4),
+    `export_policy.py` checks the `.npz` against `policy.pt`.
+  - franka-client exposes `fr3_gym` as a **task-agnostic** robot env and owns no pivot code (no
+    copy of `pivot_core`, no import of adl-python project files).
+  - **How it runs:** the adl-python script runs in franka-client's `humble` env (ROS 2, `arm_client`,
+    `fr3_gym`, numpy/scipy/cv2 are all there; `pivot_core` is numpy only), e.g.
+    `pixi run -e humble python external/adl-python/projects/nonprehensile/deploy/run_fr3.py`,
+    as `run_policy.py` already does. adl-python gets no ROS env. The `external/adl-python`
+    submodule commit records which pivot code ran (the run's `meta.json` also stores it).
+  - `contact_lab` itself is never imported on the robot side (its `__init__` imports Newton/warp).
+  - The colleague's `run_policy.py` is the reference for the episode procedure (start, tare,
+    feedforward moment, retreat, `--check-ft` / `--check-ff`); `run_fr3.py` replaces its robot
+    I/O (30 Hz `/fr3/joint_states`, three topics sampled at different times, no stale-state
+    checks) with `FR3Env` (one `FrankaRobotState` per tick, safety, logging), and its camera
+    (`block_pose.py`, ArUco) with `arm_client.perception` through `FR3Env(camera=...)`.
 - **Code location: `python/fr3_gym/`**, a gym-style real-robot environment (no ROS resources
   needed, like `fr3_haptic`). Two layers:
   - `FR3Env(gymnasium.Env)`, task-agnostic: owns the `Robot`, the fixed-rate clock (`step()`
@@ -63,10 +88,20 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
     the `SafetyMonitor` and `robot.record()`. Action = Cartesian target for `osc_controller`;
     raw observation = a dict of measurements (q, dq, tool pose from FK, flange wrench from
     `O_F_ext_hat_K`, timestamps). `reset()` = go to the start q via JTC, switch to OSC, hold.
-  - `Task` plug-ins: `PivotTask` maps raw dict → 30-dim policy obs and action → target with
-    `contact_lab.deploy` (`policy_observation`, `next_target`), adds its reset steps (block placed,
-    point touch-off), termination and force thresholds. A `ReachTask` replays
-    `contact_lab.tasks.reach.reach_programme` (stage 1) on the same env.
+  - `Task` plug-ins: `ReachTask` replays contact_lab's reach programme (stage 1); a generic
+    **`TargetTask`** (passthrough) for external drivers: action = fingertip target in the base
+    frame + optional feedforward force (N, at the fingertip); observation = the raw snapshot
+    (q, dq, fingertip, tared flange wrench, stamps) + the block (`T_base_block`, capture stamp,
+    age). No pivot task in franka-client.
+  - `FR3Env` additions (needed by any force-action policy): a feedforward force per step
+    (published with the pose on `target_wrench`, moment so the net moment about the fingertip is
+    zero, capped, zeroed on abort/close), the wrench tare (mean at rest, subtracted), helpers to
+    walk the fingertip to a point without force (start, retreat), `SafetyLimits` set by the
+    caller (workspace from the policy), the step's extra log values from the caller.
+  - **Interface contract** (`python/fr3_gym/README.md`, kept stable, versioned with the
+    package): constructor args, `reset`/`step`/`close`, action layout, observation field names
+    and frames, units, logging streams. adl-python tests its script offline against
+    `fr3_gym`'s fake robot (`fr3_gym.testing`).
   - Same loop as the sim eval: `obs, _ = env.reset(); while not done: obs, r, term, trunc, info =
     env.step(policy(obs))`. Rewards are not computed on the robot (`r = 0`; scoring offline from
     the log with `contact_lab`'s `score()`).
@@ -120,9 +155,10 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
     tuned at stage 0b, matched to the dropouts modelled in sim).
 - **Camera assumptions (2026-12-11, written while the user was away; check each one).** All are
   settings in `configs/perception/` unless noted.
-  1. *Block* = the sim block, 20 (y) × 10 (x) × 5 (z) cm, frame as contact_lab's (centre, x depth,
-     y width/push direction, z up), placed with its long side along base y, pushed on −y,
-     pivoting on the bottom +y edge (`block.yaml`).
+  1. *Block*: frame as contact_lab's (centre, x depth across the push, y width along the push,
+     z up), pushed on −y, pivoting on the bottom +y edge (`block.yaml`). **The 20×10×5 cm block in
+     `block.yaml` is outside the new training range (sides 5-15 cm, height 1-5 cm): to be replaced
+     by the real block (§7); the tags must fit its side face.**
   2. *Camera placement:* fixed, beyond the block on the +x side (far from the robot), looking back
      along −x at the block's +x face, 0.45-0.65 m away, ~10 cm above it. The repo's
      `extrinsics.yaml` is a guess (eye at (1.10, 0, 0.45), looking at the block),
@@ -150,13 +186,15 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
       `latency` should be 20-60 ms, not huge or negative); ROS source: chrony between the PCs.
   11. *Tilt is relative to the base frame*, not the table: a table that is not level gives a
       tilt offset at rest; check at stage 0b (block flat → tilt ≈ 0).
-  12. *Policy terms:* the policy will observe the block terms the critic has today
+  12. *Policy terms* (superseded 2026-12-15: the Stage 4 terms are fingertip − block centre,
+      block x/y axes, tilt, finite-difference velocities, size; built by `pivot_core` from the
+      tracker's `T_base_block` and capture stamp). Earlier: the policy will observe the block terms the critic has today
       (`block_pos`, `block_quat`, `tilt`; `fingertip − block_pos`): `fr3_gym.raw_observation()`
       gives every one of contact_lab's `observe()` block keys, the colleague chooses.
   13. *OpenCV threads = 4* (`camera.yaml`): OpenCV's default (one per core) made detection
       22 ms instead of 2.5 ms per 1280×720 frame on the 32-core client.
-- **Logging.** `robot.record()` with extra streams `obs` (30), `action` (3), `target` (3),
-  `phase`, `loop_dt`, `policy_ms`, in the same stream names as `contact_lab`'s sim logs so
+- **Logging.** `robot.record()` with the streams `action` (`target`, policy action 6, force sent)
+  and `obs` (48-D policy obs, raw measurements, camera terms, timing), in the same stream names as `contact_lab`'s sim logs so
   `reach_test.py --compare sim <robot run>` and an eval-style compare work on both.
 
 ## 3. Work items
@@ -179,12 +217,14 @@ peaked at 5-120 N push force in sim, so force limiting on the robot is required.
      fingertip; Desk EE stays at the default hand TCP. The contact limiter uses the norm of
      `O_F_ext_hat_K`, which does not depend on the point;
    - check `inertia_decoupling: true` with Kp 600 on all 6 axes equals Newton's law (Kp in 1/s²).
-3. Damping: ζ = 1 (sim) re-triggers the 50-60 Hz limit cycle on the real robot
-   (`experiments/benchmarks/osc_controller/FINDINGS.md`); ζ 0.7 fixed it. → Ask for training with
-   ζ 0.7, or with ζ randomized in [0.7, 1.0].
-4. Safety preset for the pivot (`configs/controllers/osc/pivot.yaml` in franka-client): the
-   contact limiter already exists (`contact_limit.*`, live): `max_force` ~25 N (sim nominal push
-   < 20 N; default 40); each event counts on `/fr3/osc/contact_limit`, which the client logs and
+3. Damping: training is critical (ζ 1.0, also in the colleague's `hardware.yaml`); ζ 1.0
+   re-triggered the 50-60 Hz limit cycle on this robot (`experiments/benchmarks/osc_controller/FINDINGS.md`),
+   ζ 0.7 fixed it; `pivot.yaml` has 0.7. **Open (§7).**
+4. Safety preset for the pivot (`configs/controllers/osc/pivot.yaml` in franka-client):
+   **`feedforward.wrench: true`** (the policy's force action; today false, so it would be dropped);
+   the contact limiter already exists (`contact_limit.*`, live): `max_force` from the sim's
+   force distribution (a 2 cm lead alone ≈ 55 N; 25 N in the preset is a guess that may clip
+   the policy); each event counts on `/fr3/osc/contact_limit`, which the client logs and
    treats as a failed episode. `collision.*` thresholds lowered (applied on configure). Error clamp
    `limits.max_position_error` 5 cm ≥ `max_lead` 3 cm, fine.
 5. Make sure `franka_robot_state_broadcaster` (external wrench) and the 1 kHz
@@ -218,40 +258,50 @@ Client side first (2026-12-11); the server driver comes later. ✓ = done (offli
    launch argument, color + compressed only, CPU pinning; measure control-loop timing and the
    client's `joint_states` rate/jitter with the camera streaming.
 
-### Client (franka-client)
-1. **State at the right rate.** `Robot(namespace="fr3")` reads `/fr3/joint_states`, the 30 Hz merged
-   arm+gripper topic. Point the arm state to `/fr3/franka/joint_states` (1 kHz) via `RobotConfig`
-   (verify first on the robot with `ros2 topic hz`).
-2. **FR3Env raw observation**: fingertip FK (`FR3Kinematics` + tip offset), flange wrench in link7 frame from
-   `O_F_ext_hat_K` (rotate base → link7, shift moment from the estimate's reference point to the
-   flange; check sign convention: sim gives force *on the hand*), bias zeroing before contact,
-   then `contact_lab.deploy.policy_observation`.
-3. **FR3Env loop + PivotTask**: 50 Hz loop on a monotonic clock (not `create_rate`), obs → policy → `next_target`
-   → `target_pose` publish, all timing logged. Episode = reset → measure point → approach → OSC
-   → 8 s → retreat.
-4. **SafetyMonitor**: abort on wrench norm > threshold, target outside box, loop overrun
-   > 2 periods, stale state (> 20 ms), tilt cmd done; on abort: hold current pose, then retreat
-   +z and back to q0. Confirm before motion unless `--yes` (like `fr3`).
-5. **Tests without the robot** (the fr3 controllers do not run on fake hardware):
-   - replay test: sim rollout log (raw obs dict + actions) → PivotTask obs + policy → same actions;
-   - `next_target` parity test against contact_lab;
-   - shadow mode on the robot: policy runs, nothing is published, obs ranges compared to sim.
+### Client (franka-client): `fr3_gym`, task-agnostic
+1. **State at the right rate.** ✓ `fr3_gym` reads `FrankaRobotState` (1 kHz, one message). The
+   rest of `Robot` still reads the 30 Hz `/fr3/joint_states` (fine for non-policy use).
+2. ✓ `FR3Env` raw observation: fingertip, flange wrench (flange frame, about the flange) from
+   `O_F_ext_hat_K`; ✓ block from `arm_client.perception` (held value + age).
+   **To add:** wrench tare at the start pose (`run_policy.py`: 1 s mean, subtracted); the block
+   pose as `T_base_block` + capture stamp (what `CameraSampler` needs for its finite differences).
+3. **`TargetTask`** (passthrough) and the **force action**: setpoint + feedforward force per
+   step (cap 17.4 N, moment about the fingertip zero), zero force on abort/close.
+4. **Motion helpers:** walk the fingertip to a point at a set speed without force (low start,
+   retreat: back 3 cm, up 10 cm); `SafetyLimits` from the caller (policy workspace), not a
+   fixed z.
+5. **Checks** in `fr3_gym` (robot-side, task-agnostic): `check_ft` (press the tip down: base z
+   force negative, flange-frame F/T changes), `check_ff` (+5 N along y in free air moves the tip
+   ~+1.8 mm: sign and magnitude of the force law); `fr3` CLI or experiment scripts.
+6. **Interface contract + fake robot export** (`fr3_gym.testing.FakeRobot`, fake camera) so
+   adl-python can run its script offline; tests for the force/moment sent and the tare.
+7. **pixi:** a task to run the adl-python deploy script from the submodule
+   (`pixi run -e humble pivot -- …`), so the command and the code's commit are fixed.
+
+### adl-python (`projects/nonprehensile/deploy/`, colleague or us on a branch)
+1. **`run_fr3.py`**: `FR3Env(robot, TargetTask, camera=make_block_camera(), limits=...)`; per
+   step: snapshot → sim frame (`set_table_z(policy.meta["table_top_z"])`) →
+   `CameraSampler` (block pose + capture stamp) → `pivot_core.observation` → `Policy` →
+   `next_target` + `FORCE_SCALE·a[3:]` → back to the base frame → `env.step`; `EpisodeMonitor`;
+   start ready or low, tare, retreat; `--dry-run`, `--no-camera`, `--check-ft`, `--check-ff`;
+   the 48-D obs, action and camera terms logged through `FR3Env`'s step log values.
+2. Results per run as `summary.json` + `meta.json` (block size, mass, measured start, sim
+   offset, adl-python commit, policy file) for `sim_counterpart.py`.
+3. Offline test with `fr3_gym.testing` (obs equals `pivot_core.observation`; replay of a sim
+   rollout → same actions).
+4. `run_policy.py` and `block_pose.py` retired once `run_fr3.py` works (the colleague decides).
 
 ### Colleague (adl-python, training side), to agree on
-- Dependency-light deploy module (above); the obs spec frozen with a version number written in
-  `config.json` (obs version, scales, q0, tip offset, OSC gains, rates) so the client refuses a
-  mismatched policy.
-- Confirm the obs normalizer is inside `exported/policy.pt`.
-- DR to add before deployment: wrench noise/bias/latency (or train on the `O_F_ext_hat_K`-like
-  signal), 1-2 policy-step action latency, OSC damping/stiffness ranges, joint friction, block size
-  and manipulation-point offsets, table height if kept variable.
-- The table height question (platform vs. retrain).
-- Block terms in the obs (2026-12-11): which ones (position, tilt, slip?), frame and scaling, and
-  the camera model in training: hold at the camera rate (30/60 Hz), latency of 1-3 policy steps,
-  noise and dropouts from the stage 0b measurements (`check_camera.py` writes rate, latency
-  mean/std/p95, visible fraction, longest dropout, position/tilt std). The client gives the terms
-  in `observe()`'s names and conventions (`fr3_gym.raw_observation()`), so `policy_observation`
-  can take them unchanged; `block_pos` error is largest along base x (camera axis).
+- The deploy path above (`run_fr3.py` on `FR3Env`, camera from `arm_client.perception`: two
+  AprilTag tag36h11 on the block's side face, replacing the ArUco marker of `block_pose.py`).
+- The damping (§7): train with ζ 0.7, or ζ randomized in [0.7, 1.0].
+- The camera model with the stage 0b numbers (`check_camera.py`): our rate (30 Hz), latency,
+  noise (synthetic 1.7 mm along the camera axis vs 0.5 mm trained), dropouts.
+- The wrench estimate: bias after tare, noise, latency of `O_F_ext_hat_K` (stage 2), vs the
+  trained 0.5 N / 0.05 N m.
+- The table height of our setup (policy `table_top_z`), once measured.
+- The force distribution of sim episodes (peak contact force per episode) for the contact limit.
+- Joint friction and command latency in training (still none).
 
 ## 4. Stages (each one an experiment script, go/no-go before the next)
 
@@ -260,27 +310,28 @@ Client side first (2026-12-11); the server driver comes later. ✓ = done (offli
 | 0 | Setup and calibration: tip, block, table, point touch-off, wrench bias | geometry in base frame | tip offset ±1 mm, point ±2 mm |
 | 0b | Camera: extrinsics, block pose vs touch-off, tilt vs wedges; latency and dropouts; control timing with camera on | perception in base frame, its timing, no RT impact | position ±3 mm, tilt ±1°, latency and dropout rate measured (sim model), no change in loop timing |
 | 1 | **Go-to-pose (reach) test**: `contact_lab.tasks.reach.reach_programme` on `osc_controller` at 100 Hz targets, compare with `reach_test.py --compare` | OSC match, latency, friction effect | rise time / overshoot within ~20 % of sim; latency measured |
-| 2 | Wrench check: press the tip on a scale / known weights, compare `O_F_ext_hat_K`-derived flange wrench with truth | obs force term | bias < 1 N after zeroing; noise level fed back to DR |
-| 3 | **Scripted pivot open loop** (`ScriptedPivot` replayed through `next_target`) | the physics (friction, block, table) without the policy | block stands up; camera tilt/slip vs sim |
+| 2 | Wrench and force checks: `check_ft` (sign/frame), press the tip on a scale / known weights vs the flange wrench; `check_ff` (+5 N in free air) | obs F/T term; feedforward force law | bias < 1 N after tare; noise fed back to DR; check_ff within 0.4-2.5× of the model |
+| 3 | **Scripted pivot open loop** (`ScriptedPivot` replayed through `next_target`; optional with the new force action) | the physics (friction, block, table) without the policy | block stands up; camera tilt/slip vs sim |
 | 4 | Policy shadow mode (no motion), then policy in free air (no block) | obs pipeline, timing, action ranges | loop jitter < 2 ms, obs in sim ranges |
-| 5 | Policy on the block, force limit low, N episodes per condition | sim2real success rate | success (tilt ±5°, slip < 5 cm) vs sim rate |
+| 5 | Policy on the block, N episodes per block / start; `sim_counterpart.py` per run | sim2real success rate | success (tilt within 10° of 90° held 10 steps, slip < 0.10 m) vs the counterpart's sim rate |
 | 6 | Gap analysis → DR / server fixes → back to 5 | | |
 
-Stages 0-2 and 4 (shadow) do not need the final policy; they can start now with the old
-`standup-mujoco` run only for the plumbing (its 21-dim obs needs the block pose, so it is never
-run closed loop on the robot).
+Stages 0-2 and 4 (shadow) do not need a final policy; stage 4 can use any Stage 4 export
+(e.g. `bristle-s0.npz`) in shadow mode.
 
 ## 5. Decisions
 
 | # | Question | Decision (2026-12-09) |
 |---|---|---|
-| 1 | Table height: platform or retrain | deferred |
+| 1 | Table height: platform or retrain | deferred; the policy now records `table_top_z` and positions are shifted into the sim frame; joints still need a matching height (§7) |
 | 2 | Fingertip EE | `ee_offset` parameter in `osc_controller` |
 | 3 | Force sensing | `O_F_ext_hat_K` estimate for now |
 | 4 | Server branch | `osc_controller` from `feat/osc-contact-limit`; work on `feat/pivot-sim2real` branched off it (2026-12-09, local, not pushed). Merge into server `main`: later, not now. Do not touch the mini-PC code while others use it |
 | 5 | Camera | RealSense D435f for block position and tilt |
 | 6 | Camera processing (2026-12-11) | on the client (`arm_client.perception`); frame source `ros` (driver on the mini-PC, compressed color) or `usb` (camera on the client), chosen in the config |
 | 7 | Block in the policy obs (2026-12-11) | yes: block position and tilt are policy inputs; the camera is on the policy path (staleness → abort) |
+| 8 | Where the policy runs (2026-12-15) | an adl-python script (`projects/nonprehensile/deploy/run_fr3.py`) with `pivot_core` steps `fr3_gym.FR3Env`, run in franka-client's `humble` env; franka-client has no pivot code and imports no adl-python project files; adl-python gets no ROS env |
+| 9 | Camera for the policy (2026-12-15) | `arm_client.perception` through `FR3Env(camera=...)` (staleness, logging), not `block_pose.py` |
 
 Open: where the camera is plugged in for the policy runs (client USB has the lowest latency; the
 mini-PC if the cable/placement requires it); tag vs. markerless; which block terms and how the
@@ -314,6 +365,23 @@ camera is modelled in training.
   - Not run on a real camera or robot yet. Next: perception items 5-6 (mount, tags, stage 0b).
 - To check on the robot first: `O_F_ext_hat_K` sign (`DEFAULT_WRENCH_SIGN`), `franka_robot_state`
   rate, fingertip offset.
-- Next: `PivotTask` (needs contact_lab deploy module or a port + parity tests, torch in a pixi
-  `sim2real` feature; it observes the block through `raw_observation(snapshot)`), server
-  `ee_offset` on `feat/pivot-sim2real`, camera stage 0b on the robot.
+- 2026-12-15: plan checked against the training code of 2026-12-10 (2e8da63): §1-§5 updated,
+  §7 added; nothing on the robot side changed yet.
+- 2026-12-15 (later): deploy path changed: the pivot script lives in adl-python and drives
+  `FR3Env` (decisions 8, 9); no `PivotTask` / `pivot_core` copy in franka-client.
+- Next: `fr3_gym` `TargetTask`, force action, tare, motion helpers, interface contract +
+  `fr3_gym.testing`; `pivot.yaml` (`feedforward.wrench: true`); then `run_fr3.py` in adl-python;
+  server `ee_offset`, camera stage 0b.
+
+## 7. Open after the 2026-12-10 training update
+
+1. **Damping.** Training ζ 1.0; ζ 1.0 caused the 50-60 Hz limit cycle on this robot, 0.7 fixed it.
+   Retrain at 0.7 (or randomized 0.7-1.0), or try 1.0 on the robot at stage 1 and watch
+   `tau_rate_limited_pct`.
+2. **Real block.** Size and mass inside the training ranges (sides 5-15 cm, height 1-5 cm,
+   0.05-0.30 kg), feasible for the measured μ (`feasibility_margin` ≥ 0:
+   `height / width ≥ (1 − μ_table μ_finger) / (2 μ_table)`, width along the push). Then
+   `block.yaml` and the tag layout (a 30 mm tag needs a side face of ~4 cm or more).
+3. **Table height** of the setup in the base frame → the policy's `table_top_z` (or a platform).
+4. **Contact limit** from the sim's per-episode peak force.
+5. **Camera noise** trained (0.5 mm) vs measured (stage 0b; synthetic 1.7 mm at 1280×720).
