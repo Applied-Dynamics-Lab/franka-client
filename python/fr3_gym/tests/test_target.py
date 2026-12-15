@@ -133,7 +133,7 @@ def test_observation_block_terms():
     obs, *_ = env.step({"target": obs["fingertip"]})
     assert obs["block_stamp"] == cam.sample.frame.stamp  # capture time of the new frame
     assert obs["block_age"] == pytest.approx(0.02 - 0.01 + cam.latency)  # captured, then the step's tick
-    assert np.arctan2(obs["block_R"][2, 1], obs["block_R"][1, 1]) == pytest.approx(0.1)
+    assert np.arctan2(obs["block_R"][1, 2], obs["block_R"][2, 2]) == pytest.approx(obs["tilt"]) == pytest.approx(0.1)
     assert set(obs) <= set(env.observation_space.spaces)
 
 

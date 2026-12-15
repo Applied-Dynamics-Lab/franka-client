@@ -375,8 +375,15 @@ camera is modelled in training.
   `fr3_gym.checks` (`check_ft`, `check_ff`), `fr3_gym.testing`, interface contract
   `python/fr3_gym/README.md`; `pivot.yaml` `feedforward.wrench: true`. Client items 1-6 ✓
   (offline); 7 (pixi task) waits for `run_fr3.py`.
-- Next: `run_fr3.py` in adl-python (colleague or us on a branch); server `ee_offset`; stage 0b
-  (camera) and stage 2 (`check_ft`, `check_ff`) on the robot.
+- 2026-12-15: `run_fr3.py` written on adl-python `feat/real` (83785b7), offline tests only
+  (`test_run_fr3.py`, 6 pass on `fr3_gym.testing`): run_policy.py's procedure and outputs on
+  `FR3Env` + `TargetTask`, block from `arm_client.perception` (size from the block config),
+  config `deploy/config/fr3.yaml`. Run from franka-client:
+  `pixi run -e humble python <adl-python>/projects/nonprehensile/deploy/run_fr3.py --check-ft`
+  (then `--check-ff`, `--dry-run`, episodes). Tests: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pixi run -e
+  humble python -m pytest <adl-python>/projects/nonprehensile/deploy/test_run_fr3.py`.
+- Next: on the robot: `--check-ft`, `--check-ff` (stage 2), camera stage 0b (calibration, real
+  block in `block.yaml`), `--dry-run` (stage 4), table height in `fr3.yaml`; server `ee_offset`.
 
 ## 7. Open after the 2026-12-10 training update
 

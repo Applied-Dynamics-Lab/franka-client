@@ -166,11 +166,12 @@ class FakeCamera:
         self.seq = 0
 
     def capture(self, visible=True, position=(0.45, 0.0, 0.325), tilt=0.0, edge_y=0.10, quat=None):
-        """A frame captured `latency` ago and processed now. `quat` ``(qx, qy, qz, qw)``; default: the tilt about x."""
+        """A frame captured `latency` ago and processed now. `quat` ``(qx, qy, qz, qw)``; default: the
+        block tilted by `tilt` (contact_lab's: about -x, the top toward +y, ``atan2(R[1,2], R[2,2])``)."""
         self.seq += 1
         nan = float("nan")
         if quat is None:
-            quat = Rotation.from_rotvec([tilt, 0.0, 0.0]).as_quat()
+            quat = Rotation.from_rotvec([-tilt, 0.0, 0.0]).as_quat()
         result = NS(
             visible=visible,
             position=np.asarray(position, float) if visible else np.full(3, nan),
