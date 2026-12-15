@@ -4,6 +4,9 @@ How to modify and add new controllers.
 The main config file: `franka_server/config/controllers.yaml`
 Used to specify the ROS2 controllers.
 
+
+TODO: Add available controllers, math, their configurations, ...
+
 ## Available Controllers
 To list all available controllers (with the server running):
 ```
@@ -11,9 +14,10 @@ ros2 control list_controllers -c /fr3/controller_manager
 ```
 
 
-[**CRISP Controllers**](https://utiasdsl.github.io/crisp_controllers/)
+### CRISP Controllers
 
-- 
+The controllers from [**CRISP**](https://utiasdsl.github.io/crisp_controllers/) are available. 
+
 
 
 ## Adding a new Controller

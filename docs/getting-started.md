@@ -54,12 +54,11 @@ the server is already installed on the mini PC. If it's not the case follow the
     </figure>
 
 3. Configure the ssh connection to the *Franka PC*
-    <!-- TODO: Update username -->
 
     1. Test that ssh works
     ```bash
-    ssh csirois@192.168.1.2
-    # pwd: FrankaPC2024
+    ssh franka@192.168.1.2
+    # pwd: see sticky note on Franka PC
     ```
 
     2. Add ssh to your configs
@@ -82,10 +81,9 @@ the server is already installed on the mini PC. If it's not the case follow the
         - You can now connect to the Franka PC with:
         ```bash
         ssh franka-pc
-        # pwd: FrankaPC2024
+        # pwd: see sticky note on Franka PC
         ``` 
 
-        <!-- TODO: #49 [docs] Instructions to install zsh fonts when ssh -->
 
     ??? tip "SSH without the password"
         TODO...
@@ -102,7 +100,7 @@ the server is already installed on the mini PC. If it's not the case follow the
 
     - **On the *Franka PC***
         - Open a session using the monitor connected to the PC
-            - User: csirois, pwd: FrankaPC2024
+            - User: franka, pwd: see sticky note on Franka PC
         - In a browser, go to *10.69.54.223*
   
     - **Using SSH on your laptop**
@@ -113,10 +111,11 @@ the server is already installed on the mini PC. If it's not the case follow the
         - In your browser, open desk [https://localhost:8443/desk/](https://localhost:8443/desk/)
   <!-- TODO: #47 [docs] Add securit risk screenshots -->
 
-3. Unlock the joints
-<!-- TODO: #46 Add picture -->
+3. Unlock the joints <!-- TODO: #46 Add picture -->
+
 
 4. Activate FCI
+
 
 admin
 frankaadmin

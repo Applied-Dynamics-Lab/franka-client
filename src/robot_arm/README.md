@@ -21,11 +21,10 @@ Supported arms:
 
 
 ## Controllers
-### OSC PD Controller
-To test goal
-```bash
-ros2 topic pub --once /osc_pd_controller/goal geometry_msgs/msg/PointStamped "{point: {x: 0.309, y: 0.0, z: 0.488}}"
-```
+### OSC Controller
+`osc_controller` takes pose targets on `/fr3/target_pose` (`geometry_msgs/msg/PoseStamped`, `base` frame).
+See the [Franka Server docs](../../docs/franka-server/franka-server.md#starting-the-server) to switch to it
+and send a target.
 
 To view torques
 ```bash
