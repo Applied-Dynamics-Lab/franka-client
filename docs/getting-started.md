@@ -96,6 +96,8 @@ the server is already installed on the mini PC. If it's not the case follow the
 1. Power on the *Franka Controller*
 
 2. Open *Franka Desk*
+	- The Desk login is `admin` / `frankaadmin`.
+    
 	- You have two options: on the **Franka PC** or via **SSH** (recommended)
 
     - **On the *Franka PC***
@@ -114,7 +116,7 @@ the server is already installed on the mini PC. If it's not the case follow the
 3. Unlock the joints <!-- TODO: #46 Add picture -->
 
 
-4. Activate FCI (in Desk's menu). The Desk login is `admin` / `frankaadmin`.
+4. Activate FCI (in Desk's menu).
 
 ## 3. Start the server
 The server runs on the *Franka PC*, in `~/franka-server` (a pixi environment, like the client).
