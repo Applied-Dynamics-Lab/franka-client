@@ -15,23 +15,25 @@ The earlier RIM orchestrator (`fr3_haptic` command, `bench/`, its own logger) is
 - franka-server running with `osc_controller`.
 - Haply's Inlet service for the Inverse3 (not needed with `--device scripted`).
 
-The package is installed in the pixi environment (editable), with `pyrim`, `haptic_teleop`,
-`experiment_logger` and `utilities` from the `external/adl-python` submodule.
+The package is installed in the `haptic` pixi environment (`pixi install -e haptic`), editable,
+with `pyrim`, `haptic_teleop` and `utilities` from the private adl-python repo (pinned by commit
+in `pixi.toml`: installing needs read access with an SSH key on GitHub) and `experiment_logger`
+from its public repo.
 
 ## Running
 
 ```bash
 # Defaults from the YAML; the command line overrides it
-pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml
+pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml
 
 # Another method, with the force rendered at the handle
-pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --method linear --force
+pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --method linear --force
 
 # Save the run (MCAP + metadata)
-pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --save
+pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --save
 
 # All flags
-pixi run -e humble fr3_teleop --help
+pixi run -e haptic fr3_teleop --help
 ```
 
 **Forces are off unless `--force`.** Run without it first: the arm should follow the handle
@@ -100,9 +102,9 @@ freezes the robot when plant samples are older than `--plant-max-age-ms`.
 controller's parameters read back after setup, the delays, and why the run stopped.
 
 ```bash
-pixi run -e humble fr3_plot                # latest run in the default output dir
-pixi run -e humble fr3_plot <run_dir> --figs tracking,torques --t0 2 --t1 8
-pixi run -e humble fr3_plot <run_dir> --save
+pixi run -e haptic fr3_plot                # latest run in the default output dir
+pixi run -e haptic fr3_plot <run_dir> --figs tracking,torques --t0 2 --t1 8
+pixi run -e haptic fr3_plot <run_dir> --save
 ```
 
 Load a run in Python with `experiment_logger.load_streams`.
@@ -110,5 +112,5 @@ Load a run in Python with `experiment_logger.load_streams`.
 ## Tests
 
 ```bash
-pixi run -e humble test-py
+pixi run -e haptic test-py
 ```

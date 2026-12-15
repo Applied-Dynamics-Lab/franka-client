@@ -24,9 +24,9 @@ hold pose (free axes, orientation) and the device origin come from the controlle
 along the interface axis. The force fades in over ``--force-ramp-s``; the felt stiffness at the
 handle is ``kv · scale · force_gain`` (printed at start).
 
-    pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml
-    pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --method linear --force
-    pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --model-update-hz 1000 --save
+    pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml
+    pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --method linear --force
+    pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --model-update-hz 1000 --save
 
 Needs the colcon overlay sourced (``arm_client``), franka-server running with
 ``osc_controller``, and Haply's Inlet service.

@@ -3,7 +3,7 @@
 Bilateral haptic teleoperation of the real FR3 with a Haply Inverse3, built on `haptic_teleop` and `pyrim` (adl-python). See [README.md](README.md); the docstring of [teleop.py](src/fr3_haptic/teleop.py) is the reference.
 
 ```bash
-pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml [--method ...] [--force] [--save]
+pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml [--method ...] [--force] [--save]
 ```
 
 ## Architecture

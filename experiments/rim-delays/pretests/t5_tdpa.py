@@ -4,8 +4,8 @@ Free motion and contact, with a delay (default: 850 ms round trip). On top of th
 per end of the two-port: the observer's minimum, how often its controller fired, its mean and
 max damping, and each end's input / output energy.
 
-    pixi run -e humble python experiments/rim-delays/pretests/t5_tdpa.py --contact-surface 0.105
-    pixi run -e humble python experiments/rim-delays/pretests/t5_tdpa.py --sim --feedback-delay-ms 1300 --command-delay-ms 1300
+    pixi run -e haptic python experiments/rim-delays/pretests/t5_tdpa.py --contact-surface 0.105
+    pixi run -e haptic python experiments/rim-delays/pretests/t5_tdpa.py --sim --feedback-delay-ms 1300 --command-delay-ms 1300
 """
 
 from __future__ import annotations

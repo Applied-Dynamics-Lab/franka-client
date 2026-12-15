@@ -15,8 +15,8 @@ The configuration, one of:
     --start x y z          offline: from home, IK to this end-effector position, orientation kept
                            (what ``fr3_teleop --home --start-position`` does)
 
-    pixi run -e humble python experiments/rim-delays/tools/lambda_map.py --start 0.4 0 0.2 --direction 1 0 0 --direction 0 0 1
-    pixi run -e humble python experiments/rim-delays/tools/lambda_map.py --run <run dir> --line 0.7 0 0.2 --plot lambda_line
+    pixi run -e haptic python experiments/rim-delays/tools/lambda_map.py --start 0.4 0 0.2 --direction 1 0 0 --direction 0 0 1
+    pixi run -e haptic python experiments/rim-delays/tools/lambda_map.py --run <run dir> --line 0.7 0 0.2 --plot lambda_line
 """
 
 from __future__ import annotations

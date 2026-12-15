@@ -1,5 +1,5 @@
 # fr3_teleop defaults. Every key is a CLI flag's dest; the CLI overrides this file.
-#   pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml [--force] [--method ...]
+#   pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml [--force] [--method ...]
 
 method:
   method: tdpa-zoh               # zoh | linear | tdpa-zoh | tdpa-linear | proxy-rim | proxy-fixed-mass

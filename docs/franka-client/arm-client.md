@@ -4,20 +4,28 @@ The client runs on your computer and talks to the Franka server (the mini-PC nex
 over ROS 2. You use it from Python (`arm_client.robot.Robot`) or from the terminal (`fr3`), and
 you never need to touch ROS directly.
 
-For installation, see the [getting started guide](../getting-started.md#4-setup-the-client).
+For installation and starting the server, see the [getting started guide](../getting-started.md#4-set-up-the-client).
 Every command below runs inside the pixi environment: prefix it with `pixi run -e humble`, or
 open a shell with `pixi shell -e humble` first.
+
+| I want to... | Go to |
+|---|---|
+| Move the robot or check its state from a terminal | [From the terminal](#from-the-terminal) |
+| Write a script | [From Python](#from-python) |
+| Run an experiment and keep its data | [Your own experiment](your-experiment.md) |
+| Move the robot by hand from a browser | [Teleoperation from the browser](#teleoperation-from-the-browser) |
+| Haptic teleoperation (Inverse3) | [Haptic Teleoperation](haptic-teleop.md) (`haptic` environment) |
 
 ## From the terminal
 
 ```bash
-fr3 status                          # joints, end-effector pose, active controller
-fr3 home                            # move to the home joints
+fr3 status                          # active controller, joints, end-effector pose, external force
+fr3 home                            # move to the home joints (--duration 4 to go slower)
 fr3 move 0.4 0.0 0.3                # end effector to a position [m], same orientation
 fr3 move 0.4 0.0 0.3 --rpy 180 0 0  # ... and orientation (roll, pitch, yaw in degrees)
-fr3 move-joints 0 -45 0 -135 0 90 45 --deg
+fr3 move-joints 0 -45 0 -135 0 90 45 --deg   # degrees; radians without --deg
 fr3 teleop                          # drag a gizmo at http://localhost:8080, the robot follows
-fr3 record --name trial             # record the robot's state until Ctrl-C
+fr3 record --name trial             # record the robot's state until Ctrl-C (or --seconds 10)
 fr3 controllers                     # list the controllers
 fr3 switch fr3_pose_controller      # activate one
 
@@ -25,8 +33,16 @@ fr3 fk 0 -45 0 -135 0 90 45 --deg   # end-effector pose at these joints (no robo
 fr3 ik 0.4 0.0 0.3 --rpy 180 0 0    # joints that reach this pose (no robot needed)
 ```
 
-Commands that move the robot print the move and wait for Enter (`--yes` skips the question).
-`fr3 <command> --help` lists the options.
+`fr3 <command> --help` lists the options (speeds, durations, ...).
+
+**What is checked before the robot moves**
+
+- Commands that move the robot print the move and wait for **Enter**; anything else cancels
+  (`--yes` skips the question, for scripts).
+- `move-joints` refuses targets outside the joint limits; `move` refuses poses the arm cannot
+  reach (no IK solution). Both say why, and nothing moves.
+- `home`, `move-joints` and `move` switch to `joint_trajectory_controller` themselves; `teleop`
+  switches to `fr3_pose_controller`. Nothing else switches controllers behind your back.
 
 ## From Python
 
@@ -102,9 +118,26 @@ teleop.wait()       # until Ctrl-C
 teleop.stop()       # the robot holds where it is
 ```
 
-The gizmo's pose goes to `fr3_pose_controller`, which moves smoothly toward it within the
-speed limits and workspace box of `configs/controllers/fr3_pose/default.yaml`. The panel has
-Hold, Snap gizmo to robot and Home.
+Or from the terminal: `fr3 teleop`.
+
+The gizmo's pose is sent to `fr3_pose_controller` as a pose target, at most 30 times a second and
+only when the gizmo moved (by more than 0.5 mm or 0.3°). The controller plans a smooth
+(jerk-limited) move from where the robot is to every new target, so the robot follows the gizmo
+without stopping and starting. Limits, in `configs/controllers/fr3_pose/default.yaml`:
+
+- speed: 0.1 m/s and 1 rad/s;
+- workspace box: x 0.2–0.7 m, y −0.4–0.4 m, z 0.05–0.7 m. Targets outside are clipped onto the
+  box: the small frame in the 3D view shows the target actually sent.
+
+The **Teleoperation** panel:
+
+| Control | What it does |
+|---|---|
+| **Hold** | The robot holds where it is; the gizmo is ignored. Unticking it resumes from where the robot is, not from where the gizmo was left. |
+| **Snap gizmo to robot** | Puts the gizmo back on the end effector. |
+| **Home** | Homes the robot (`joint_trajectory_controller`), then resumes teleoperation from there. |
+
+`teleop.stop()` (Ctrl-C with `fr3 teleop`) leaves the robot holding where it is.
 
 ### Examples
 
