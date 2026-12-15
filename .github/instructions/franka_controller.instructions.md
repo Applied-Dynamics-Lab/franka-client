@@ -16,7 +16,7 @@ applyTo: '**'
 - `src/arm_client/arm_client/control/controller_switcher.py`: controller_manager service client (`load/configure/list/switch`).
 - `src/arm_client/arm_client/control/joint_trajectory_controller_client.py`: `FollowJointTrajectory` action and direct joint trajectory topic publishing.
 - `src/arm_client/arm_client/planning/ik_pyroki.py`: sequential dense IK planning and online planning with PyRoki + JAX/jaxls.
-- `configs/controllers/`: runtime parameter sets for `osc_pd`, `joint_space`, and `fr3_pose` controllers.
+- `configs/controllers/`: runtime parameter sets for `osc`, `joint_space`, `fr3_pose` and `crisp` controllers (`osc_pd`: archived controller).
 
 ## Controller Strategy
 - **Default precision strategy**: for accurate Cartesian tracking, prefer:
@@ -26,7 +26,7 @@ applyTo: '**'
 - **Controller switching is explicit** through controller_manager services; `Robot.home()` and trajectory execution paths switch to `joint_trajectory_controller` automatically when needed.
 - **Server-side controllers to be aware of** (franka-server):
   - `joint_trajectory_controller`
-  - `osc_pd_controller`
+  - `osc_controller`
   - `joint_space_controller`
   - `fr3_pose_controller`
   - `cartesian_impedance_controller`

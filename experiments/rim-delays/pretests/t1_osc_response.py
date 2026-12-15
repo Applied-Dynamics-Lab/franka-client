@@ -18,12 +18,12 @@ then sines at a few frequencies. Then reports, per axis:
 
 These are the closed-loop parameters RIM's closed-loop variant (M6) models.
 
-    pixi run -e humble python experiments/rim-delays/pretests/t1_osc_response.py --sim
-    pixi run -e humble python experiments/rim-delays/pretests/t1_osc_response.py --kv 1000 --dv 70
-    pixi run -e humble python experiments/rim-delays/pretests/t1_osc_response.py --kv 1500 1500 3500 --dv 120 120 260
-    pixi run -e humble python experiments/rim-delays/pretests/t1_osc_response.py --kv 1500 1500 3500 --dv -1   # auto damping
-    pixi run -e humble python experiments/rim-delays/pretests/t1_osc_response.py --preset   # osc_teleop.yaml gains
-    pixi run -e humble python experiments/rim-delays/pretests/t1_osc_response.py --analyse <run dir>   # re-analyse
+    pixi run -e haptic python experiments/rim-delays/pretests/t1_osc_response.py --sim
+    pixi run -e haptic python experiments/rim-delays/pretests/t1_osc_response.py --kv 1000 --dv 70
+    pixi run -e haptic python experiments/rim-delays/pretests/t1_osc_response.py --kv 1500 1500 3500 --dv 120 120 260
+    pixi run -e haptic python experiments/rim-delays/pretests/t1_osc_response.py --kv 1500 1500 3500 --dv -1   # auto damping
+    pixi run -e haptic python experiments/rim-delays/pretests/t1_osc_response.py --preset   # osc_teleop.yaml gains
+    pixi run -e haptic python experiments/rim-delays/pretests/t1_osc_response.py --analyse <run dir>   # re-analyse
 
 The robot starts at ``--start-position`` (joint trajectory), then the OSC holds orientation and
 posture while the target moves. Ctrl-C stops early (the data so far is still analysed).

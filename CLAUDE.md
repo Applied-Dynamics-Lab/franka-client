@@ -56,7 +56,7 @@ Tests for the python-only package in `python/` (`fr3_haptic`): `pixi run -e hapt
 | [src/arm_client/arm_client/control/controller_switcher.py](src/arm_client/arm_client/control/controller_switcher.py) | controller_manager service client (load/configure/list/switch) |
 | [src/arm_client/arm_client/control/joint_trajectory_controller_client.py](src/arm_client/arm_client/control/joint_trajectory_controller_client.py) | `FollowJointTrajectory` action and joint trajectory topic publishing |
 | [src/arm_client/arm_client/planning/ik_pyroki.py](src/arm_client/arm_client/planning/ik_pyroki.py) | Sequential dense IK and online planning via PyRoki + JAX/jaxls |
-| [configs/controllers/](configs/controllers/) | Runtime parameter YAMLs for `osc_pd`, `joint_space`, `fr3_pose` controllers |
+| [configs/controllers/](configs/controllers/) | Runtime parameter YAMLs for `osc`, `joint_space`, `fr3_pose`, `crisp` controllers (`osc_pd`: archived controller) |
 
 ## ROS2 Packages in `src/`
 
@@ -95,7 +95,7 @@ Put new code in `src/` as a colcon package if it needs ROS resources (msgs, laun
 
 Controller switching is explicit via controller_manager services. `Robot.home()` and trajectory execution automatically switch to `joint_trajectory_controller` when needed.
 
-**Server-side controllers to be aware of:** `joint_trajectory_controller`, `osc_pd_controller`, `joint_space_controller`, `fr3_pose_controller`, `cartesian_impedance_controller`, `joint_impedance_controller`.
+**Server-side controllers to be aware of:** `joint_trajectory_controller`, `osc_controller`, `joint_space_controller`, `fr3_pose_controller`, `cartesian_impedance_controller`, `joint_impedance_controller`.
 
 ## IK, Planning and Topics
 

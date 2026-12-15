@@ -5,11 +5,11 @@ plots RMS e_F against the delay and against the frequency. M4's mass is retuned 
 nᵀΛ₀n (its best case). Λ₀ is the Λ M5 uses (orientation held or free, per rim_hold_orientation in
 teleop.yaml) at the start joints (IK from home, as the robot's move).
 
-    pixi run -e humble python experiments/rim-delays/exp/e1_free_motion.py            # every condition
-    pixi run -e humble python experiments/rim-delays/exp/e1_free_motion.py --sim       # simulated FR3
-    pixi run -e humble python experiments/rim-delays/exp/e1_free_motion.py --only-method proxy-rim --only-rtt 0
-    pixi run -e humble python experiments/rim-delays/exp/e1_free_motion.py --dry-run   # the commands only
-    pixi run -e humble python experiments/rim-delays/exp/e1_free_motion.py --analyse <run dir> ...
+    pixi run -e haptic python experiments/rim-delays/exp/e1_free_motion.py            # every condition
+    pixi run -e haptic python experiments/rim-delays/exp/e1_free_motion.py --sim       # simulated FR3
+    pixi run -e haptic python experiments/rim-delays/exp/e1_free_motion.py --only-method proxy-rim --only-rtt 0
+    pixi run -e haptic python experiments/rim-delays/exp/e1_free_motion.py --dry-run   # the commands only
+    pixi run -e haptic python experiments/rim-delays/exp/e1_free_motion.py --analyse <run dir> ...
 
 Mind the limits: the inertial force nᵀΛ₀n · A (2πf)² must stay under the felt-force clamp and the
 feedforward cap, or e_F measures the clamps, not the methods; the script warns. E1 raises both

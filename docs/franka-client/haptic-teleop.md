@@ -83,10 +83,10 @@ space deliveries close to `--plant-max-age-ms`. The seed is logged, and so is ev
 
 ```bash
 # Forces off: the arm follows the handle along z
-pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml
+pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml
 
 # With force feedback, another method, saving the run
-pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --method linear --force --save
+pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --method linear --force --save
 ```
 
 Needs franka-server running with `osc_controller`, the colcon overlay sourced, and Haply's Inlet
@@ -113,9 +113,9 @@ since the start of the run; the controller's own stamp is the `t_s` column.
 To plot a run (tracking, timing and safety, joint torques, end-effector), with a printed summary:
 
 ```bash
-pixi run -e humble fr3_plot                     # latest run
-pixi run -e humble fr3_plot <run_dir> --figs tracking,torques --t0 2 --t1 8
-pixi run -e humble fr3_plot <run_dir> --save    # PNGs in <run_dir>/plots
+pixi run -e haptic fr3_plot                     # latest run
+pixi run -e haptic fr3_plot <run_dir> --figs tracking,torques --t0 2 --t1 8
+pixi run -e haptic fr3_plot <run_dir> --save    # PNGs in <run_dir>/plots
 ```
 
 The MCAP file also opens directly in Foxglove.

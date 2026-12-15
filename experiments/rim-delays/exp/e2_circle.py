@@ -7,7 +7,7 @@ parts, per phase, and the angle of the felt and robot forces to the centripetal 
 mass is nᵀΛ₀n along the initial motion direction (+y). M5 runs twice: orientation held (the RIM
 used in the talk) and rotation free (the plain arm reduction), to show what holding buys.
 
-    pixi run -e humble python experiments/rim-delays/exp/e2_circle.py [--sim] [--only-method ...] [--only-rtt ...]
+    pixi run -e haptic python experiments/rim-delays/exp/e2_circle.py [--sim] [--only-method ...] [--only-rtt ...]
 """
 
 from __future__ import annotations

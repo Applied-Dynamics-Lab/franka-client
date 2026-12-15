@@ -4,9 +4,9 @@ Tap and press the table, move in free space. Reports the felt wall stiffness (wo
 handle), free-motion force, a buzz or limit cycle at the wall, the passivity energy, and how the
 felt force matches the table force on the robot.
 
-    pixi run -e humble python experiments/rim-delays/pretests/t2_zoh.py --contact-surface 0.105
-    pixi run -e humble python experiments/rim-delays/pretests/t2_zoh.py --sim --kv 1500     # any fr3_teleop flag
-    pixi run -e humble python experiments/rim-delays/pretests/t2_zoh.py --analyse <run dir>
+    pixi run -e haptic python experiments/rim-delays/pretests/t2_zoh.py --contact-surface 0.105
+    pixi run -e haptic python experiments/rim-delays/pretests/t2_zoh.py --sim --kv 1500     # any fr3_teleop flag
+    pixi run -e haptic python experiments/rim-delays/pretests/t2_zoh.py --analyse <run dir>
 """
 
 from __future__ import annotations

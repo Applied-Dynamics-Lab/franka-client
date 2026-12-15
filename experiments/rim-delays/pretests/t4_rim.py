@@ -4,8 +4,8 @@ Free motion, then contact. On top of T3's metrics, the **prediction error**: the
 robot (the proxy) against where the robot actually is one command delay later, per axis, in free
 motion and in contact. Add a delay to see that the prediction holds under it.
 
-    pixi run -e humble python experiments/rim-delays/pretests/t4_rim.py --contact-surface 0.105
-    pixi run -e humble python experiments/rim-delays/pretests/t4_rim.py --sim --feedback-delay-ms 425 --command-delay-ms 425
+    pixi run -e haptic python experiments/rim-delays/pretests/t4_rim.py --contact-surface 0.105
+    pixi run -e haptic python experiments/rim-delays/pretests/t4_rim.py --sim --feedback-delay-ms 425 --command-delay-ms 425
 """
 
 from __future__ import annotations

@@ -31,12 +31,12 @@ their height difference, ``--x-sign`` the direction of base +x in the image; thr
 spread in x fit a full affine map. ``--pick V ...`` shows those frames, you click the tool tip, and
 it prints the ``--calib`` argument.
 
-    pixi run -e humble python experiments/rim-delays/tools/contact_video.py RUN --mode panel
-    pixi run -e humble python experiments/rim-delays/tools/contact_video.py RUN --mode side --video clip.mp4 --sync-contact 7.4
-    pixi run -e humble python experiments/rim-delays/tools/contact_video.py RUN --video clip.mp4 --sync-contact 7.4 --pick 3 9
-    pixi run -e humble python experiments/rim-delays/tools/contact_video.py RUN --mode overlay --video clip.mp4 \
+    pixi run -e haptic python experiments/rim-delays/tools/contact_video.py RUN --mode panel
+    pixi run -e haptic python experiments/rim-delays/tools/contact_video.py RUN --mode side --video clip.mp4 --sync-contact 7.4
+    pixi run -e haptic python experiments/rim-delays/tools/contact_video.py RUN --video clip.mp4 --sync-contact 7.4 --pick 3 9
+    pixi run -e haptic python experiments/rim-delays/tools/contact_video.py RUN --mode overlay --video clip.mp4 \
         --sync-contact 7.4 --calib 3,812,240 9,815,402
-    pixi run -e humble python experiments/rim-delays/tools/contact_video.py RUN1 RUN2 RUN3 --mode overlay \
+    pixi run -e haptic python experiments/rim-delays/tools/contact_video.py RUN1 RUN2 RUN3 --mode overlay \
         --video long.mp4 --sync-audio --calib ...
 
 Output: one run: ``<run>/analysis/contact_<mode>.mp4`` (``--out`` to change it); several: see above. H.264.
