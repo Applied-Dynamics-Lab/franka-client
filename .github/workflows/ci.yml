@@ -19,8 +19,9 @@ jobs:
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.4
         with:
-          pixi-version: v0.67.0
+          pixi-version: v0.84.2
           cache: true
+          environments: humble  # the public environment: no access to adl-python (submodule not checked out)
 
       - name: Setup colcon mixins
         run: pixi run setup-colcon
@@ -30,3 +31,6 @@ jobs:
 
       - name: Smoke test Pixi environment
         run: pixi run -e humble test-install
+
+      - name: arm_client tests (no robot)
+        run: pixi run -e humble pytest -q src/arm_client/test

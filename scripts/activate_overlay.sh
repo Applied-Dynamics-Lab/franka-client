@@ -5,8 +5,13 @@
 # so `pixi run python ...` sees packages like arm_client. Skipped silently
 # before the first build.
 
-_adl_overlay="${PIXI_PROJECT_ROOT:-.}/install_${ROS_DISTRO:-humble}/setup.sh"
-if [ -f "$_adl_overlay" ]; then
-  . "$_adl_overlay"
+_adl_install="${PIXI_PROJECT_ROOT:-.}/install_${ROS_DISTRO:-humble}"
+if [ -f "$_adl_install/setup.sh" ]; then
+  . "$_adl_install/setup.sh"
 fi
-unset _adl_overlay
+# arm_client's command-line tools (`fr3`): ament_python installs them for `ros2 run`, not on PATH
+if [ -d "$_adl_install/arm_client/lib/arm_client" ]; then
+  PATH="$_adl_install/arm_client/lib/arm_client:$PATH"
+  export PATH
+fi
+unset _adl_install

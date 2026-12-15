@@ -27,6 +27,7 @@ Example:
 
 from typing import Optional
 
+import numpy as np
 from control_msgs.action import FollowJointTrajectory
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
@@ -35,8 +36,6 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from arm_client.planning.types import PlannedJointTrajectory
 from arm_client.utils.futures import wait_for_future
-
-import numpy as np
 
 
 class JointTrajectoryControllerClient(ActionClient):
@@ -93,7 +92,7 @@ class JointTrajectoryControllerClient(ActionClient):
                 positions=joint_config,
                 velocities=len(joint_config) * [0.0],
                 accelerations=len(joint_config) * [0.0],
-                time_from_start=Duration(seconds=int(time_to_goal), nanoseconds=0).to_msg(),
+                time_from_start=Duration(seconds=float(time_to_goal)).to_msg(),  # keeps the fraction: 2.5 s is not 2 s
             )
         )
         future = self.send_goal_async(self._goal)

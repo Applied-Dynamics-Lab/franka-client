@@ -54,12 +54,11 @@ the server is already installed on the mini PC. If it's not the case follow the
     </figure>
 
 3. Configure the ssh connection to the *Franka PC*
-    <!-- TODO: Update username -->
 
     1. Test that ssh works
     ```bash
-    ssh csirois@192.168.1.2
-    # pwd: FrankaPC2024
+    ssh franka@192.168.1.2
+    # pwd: see sticky note on Franka PC
     ```
 
     2. Add ssh to your configs
@@ -69,7 +68,7 @@ the server is already installed on the mini PC. If it's not the case follow the
             ```bash
             Host franka-pc
                 HostName 192.168.1.2
-                User csirois
+                User franka
                 IdentityFile ~/.ssh/id_ed25519  # (1)!
                 ForwardX11 yes
                 ForwardX11Trusted yes
@@ -82,10 +81,9 @@ the server is already installed on the mini PC. If it's not the case follow the
         - You can now connect to the Franka PC with:
         ```bash
         ssh franka-pc
-        # pwd: FrankaPC2024
+        # pwd: see sticky note on Franka PC
         ``` 
 
-        <!-- TODO: #49 [docs] Instructions to install zsh fonts when ssh -->
 
     ??? tip "SSH without the password"
         TODO...
@@ -98,11 +96,13 @@ the server is already installed on the mini PC. If it's not the case follow the
 1. Power on the *Franka Controller*
 
 2. Open *Franka Desk*
+	- The Desk login is `admin` / `frankaadmin`.
+    
 	- You have two options: on the **Franka PC** or via **SSH** (recommended)
 
     - **On the *Franka PC***
         - Open a session using the monitor connected to the PC
-            - User: csirois, pwd: FrankaPC2024
+            - User: franka, pwd: see sticky note on Franka PC
         - In a browser, go to *10.69.54.223*
   
     - **Using SSH on your laptop**
@@ -113,103 +113,134 @@ the server is already installed on the mini PC. If it's not the case follow the
         - In your browser, open desk [https://localhost:8443/desk/](https://localhost:8443/desk/)
   <!-- TODO: #47 [docs] Add securit risk screenshots -->
 
-3. Unlock the joints
-<!-- TODO: #46 Add picture -->
+3. Unlock the joints <!-- TODO: #46 Add picture -->
 
-4. Activate FCI
 
-admin
-frankaadmin
+4. Activate FCI (in Desk's menu).
 
-## 3. Test the robot
-See [Franka Server User Guide](./franka-server.md) for a comprehensive guides on the **Franka Server** 
-functionalities.
-
-1. TODO: Add test script
+## 3. Start the server
+The server runs on the *Franka PC*, in `~/franka-server` (a pixi environment, like the client).
 
 ```bash
-# On the server
-fr3-launch
+ssh franka-pc
+cd ~/franka-server
+pixi run launch
 ```
+
+The robot holds its position (`joint_trajectory_controller` is active). Keep this terminal open:
+Ctrl-C stops the server. If too many packets are dropped, the server shuts down: start it again.
+See the [Franka Server](franka-server/franka-server.md) guide for the other commands (RViz,
+mock hardware, switching controllers by hand).
 
 !!! tip "Save the motors"
 
-    Make sure to lock the joints when you don't plan to use the robot for a few minutes. It prevents the motors 
-    from overheating.
+    Lock the joints in Desk when you don't plan to use the robot for a few minutes. It prevents
+    the motors from overheating.
 
-## 4. Setup the client
-The ADL ROS2 packages provide various way for controlling the FR3. The easiest is to use the `arm_client`, a python wrapper
-around the ROS2 server.
+## 4. Set up the client
+franka-client provides the `arm_client` Python API and the `fr3` command to control the FR3 from your
+workstation (Linux). They talk to the server over ROS 2, but you do not need to know ROS to use them.
 
-Follow the steps to install the project:
-
-1. On your host, clone the project
+1. Install [pixi](https://pixi.prefix.dev/latest/installation/) if you don't have it:
     ```bash
-    git clone https://github.com/McGill-Applied-Dynamics-Lab/adl-ros2.git
+    curl -fsSL https://pixi.sh/install.sh | sh
     ```
 
-2. Install the environment
+2. Clone the project and install the environment
     ```bash
-    cd adl-ros2
-    pixi install # (1)!
-    pixi run setup-colcon 
+    git clone https://github.com/Applied-Dynamics-Lab/franka-client.git
+    cd franka-client
+    pixi install -e humble
+    pixi run setup-colcon
     ```
-    1. See the note below for pixi installation
 
-
-3. Build the ROS2 packages
+3. Build the ROS 2 packages (to `build_humble/` and `install_humble/`)
     ```bash
     pixi run -e humble build
     ```
 
-    !!! info "ROS2 Workspace"
-    
-        This builds the ROS2 packages to `install_humble` and `build_humble`.
-
-4. Verify the installation
+4. Verify the installation (no robot needed)
     ```bash
     pixi run -e humble test-install
+    pixi run -e humble fr3 fk 0 -45 0 -135 0 90 45 --deg   # forward kinematics of the home pose
     ```
+    The last line prints `position [0.3069, -0.0000, 0.4869] m, rpy [180.0, -0.0, 0.0] deg`.
 
-!!! note "Pixi"
-
-    [Pixi](https://pixi.prefix.dev/latest/) is a fast package management tool. 
-    To install, follow the [installation instructions](https://pixi.prefix.dev/latest/installation/).
+Every command runs in the pixi environment: prefix it with `pixi run -e humble`, or open a shell
+with `pixi shell -e humble` once and type the commands directly (`fr3 status`, `python ...`).
 
 !!! tip "No need to source the workspace"
 
-    The pixi environment automatically sources `install_humble/setup.sh` (see `scripts/activate_overlay.sh`),
-    so the built packages are available in any `pixi run -e humble ...` command or `pixi shell -e humble` session,
-    whether you use bash or zsh. You don't need to `source install_humble/setup.bash` yourself.
+    The pixi environment sources `install_humble/setup.sh` itself (`scripts/activate_overlay.sh`),
+    in bash and zsh. If a build adds a **new** package, start a new `pixi shell` (or `pixi run`
+    command) to pick it up; rebuilding existing packages needs no extra step.
 
-    The workspace is sourced when the environment starts. If a build adds a **new** package, start a new
-    `pixi shell` (or `pixi run` command) to pick it up. Rebuilding existing packages needs no extra step.
+!!! info "Environments"
 
-The python-only packages in `python/` (`pyrim`, `rim_teleop`) are installed in the pixi environment
-during `pixi install`. Edits to them take effect immediately, without a rebuild.
+    | Environment | For | Access |
+    |---|---|---|
+    | `humble` | the client: `fr3`, `arm_client`, recording, browser teleoperation, examples, your experiments | public |
+    | `haptic` | `humble` + haptic teleoperation with the Inverse3 (`fr3_teleop`, `fr3_plot`) | needs read access to the private [adl-python](https://github.com/Applied-Dynamics-Lab/adl-python) repo, with an SSH key on GitHub |
+    | `analysis` | the rim-delays figures, on any laptop (no ROS) | public |
 
+    Without access to adl-python, everything but `haptic` installs and works: you do not need the
+    `external/adl-python` submodule (`git clone` does not fetch it). For haptics:
+    `pixi install -e haptic`, then `pixi run -e haptic fr3_teleop ...`
+    (see [Haptic Teleoperation](franka-client/haptic-teleop.md)).
+
+!!! note "Updating"
+
+    `git pull`, then `pixi run -e humble build`. Pixi updates the environment by itself when
+    `pixi.lock` changed.
 
 ## 5. Control the robot!
-1. Start the server
+With the server running (step 3), from your workstation. The commands below are a good first
+session: each one checks a part of the setup.
+
+!!! warning "Before moving the robot"
+
+    Keep the external activation device (the stop button: press it to stop the robot) in reach,
+    and clear the space around the arm. Every `fr3` command that moves the robot prints the move and waits for **Enter**;
+    anything else cancels it.
+
+1. Check the connection: active controller, joints, end-effector pose, external force
     ```bash
-    # On the Franka PC
-    fr3-launch
+    pixi run -e humble fr3 status
     ```
 
-2. Run an example
+2. Home the robot
     ```bash
-    # On your workstation
-    pixi run -e humble python examples/00_home.py
+    pixi run -e humble fr3 home
     ```
 
-If you wish to to run scripts from Visual Studio Code, look at [VS Code Setup Instructions](). 
+3. Move in joint space, then move the end effector (it keeps its orientation)
+    ```bash
+    pixi run -e humble fr3 move-joints 0 -30 0 -120 0 90 45 --deg
+    pixi run -e humble fr3 move 0.4 0.1 0.3
+    pixi run -e humble fr3 status            # the end effector is at [0.40, 0.10, 0.30]
+    ```
+    Targets outside the joint limits, or poses the arm cannot reach, are refused before anything
+    moves.
 
+4. Drive the robot from the browser: open [http://localhost:8080](http://localhost:8080) and drag
+   the gizmo. Ctrl-C stops; the robot holds where it is.
+    ```bash
+    pixi run -e humble fr3 teleop
+    ```
 
-Explore the other [`examples`](https://github.com/McGill-Applied-Dynamics-Lab/adl-ros2/tree/main/examples) 
-to discover various ways of controlling the robots.
+5. Record a run and look at it
+    ```bash
+    pixi run -e humble fr3 record --name first_run --seconds 10
+    ```
+    Open `data/runs/first_run/samples.mcap` in [Foxglove](https://app.foxglove.dev) (drag the file
+    into the page).
 
+Next:
 
-## Next Steps
-
-- Explore the [API Reference](..) for detailed documentation
-- Review the [Developer Guide](../developer-guide/contributing.md) if you want to contribute
+- The [Franka Client](franka-client/arm-client.md) page: all the `fr3` commands and the Python
+  API (moving, kinematics, recording, browser teleoperation), and VS Code.
+- The [`examples`](https://github.com/Applied-Dynamics-Lab/franka-client/tree/main/examples): a
+  script per task, listed in their README.
+- [Your own experiment](franka-client/your-experiment.md): copy `experiments/_template/`, run it,
+  analyze the runs.
+- The [Developer Guide](developer-guide/contributing.md) if you want to contribute.

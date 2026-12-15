@@ -1,7 +1,7 @@
 """Manual real-device validation for Inverse3 mapping and force rendering.
 
 Run manually (not a pytest file):
-  pixi run -e humble python src/arm_client/test/manual_inverse3_viser_validation.py
+  pixi run -e humble python src/arm_client/test/i3_manual_validation.py
 """
 
 from __future__ import annotations
@@ -12,10 +12,8 @@ import time
 
 import numpy as np
 import viser
-
-from scipy.spatial.transform import Rotation as R
-
 from arm_client.teleop.inverse3_teleop import Inverse3Config, Inverse3Device
+from scipy.spatial.transform import Rotation as R
 
 
 def _set_frame_pose(handle, position: np.ndarray, wxyz: np.ndarray) -> None:

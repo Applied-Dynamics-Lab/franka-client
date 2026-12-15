@@ -11,6 +11,8 @@ What they have shown so far, and the open friction problem: [FINDINGS.md](FINDIN
 | `compare.py` | – | table of runs: gains, differing parameters, headline metrics |
 | `plots.py` | – | per-run figures (made automatically) and `--compare` overlays |
 
+Benchmarks of the archived `osc_pd_controller` are in [`../archive/osc_pd_controller/`](../archive/osc_pd_controller/README.md).
+
 ## Workflow
 
 ```bash

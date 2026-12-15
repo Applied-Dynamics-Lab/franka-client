@@ -1,0 +1,232 @@
+"""Record what the robot does during an experiment, to an MCAP run directory.
+
+    with robot.record("pick_and_place", notes="first try, no payload") as run:
+        robot.move_to(position=[0.4, 0.0, 0.3])
+        run.log("event", {"phase": 1})        # your own values, same clock
+    print(run.run_dir)                        # data/runs/pick_and_place/
+
+    data = load_streams(run.run_dir)          # experiment_logger: one DataFrame per stream
+
+Each recorded topic becomes a stream. Every numeric field of its messages is a column, with
+dotted names (``position_3``, ``pose.position.x``, ``wrench.force.z``); the message's header
+stamp is the ``t_s`` column. The sample timestamp is the local receive time minus the start of
+the recording, so every stream shares one clock (streams have their own sample times: do not
+assume they line up).
+
+Messages are kept at most ``rate_hz`` per topic; the others are dropped before they are decoded,
+since decoding runs on the robot's single-threaded executor. The run directory holds
+``samples.mcap`` (opens in Foxglove) and ``metadata.json``.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from experiment_logger import ExperimentLogger, LoggingConfig
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.serialization import deserialize_message
+
+__all__ = ["Recording", "RecordedTopic", "flatten_message"]
+
+_SKIP_FIELDS = {"frame_id", "name"}
+
+
+def flatten_message(msg, prefix: str = "") -> list[tuple[str, float]]:
+    """Every numeric field of a ROS message as ``(dotted_name, value)``, in field order.
+
+    Arrays expand to ``name_0, name_1, ...``; booleans become 0/1. Strings, ``name`` lists,
+    ``frame_id``, covariances and all headers are skipped (the caller keeps the top-level stamp).
+    """
+    out: list[tuple[str, float]] = []
+    _flatten(msg, prefix, out)
+    return out
+
+
+def _flatten(msg, prefix: str, out: list[tuple[str, float]]) -> None:
+    for field in msg.get_fields_and_field_types():
+        if field in _SKIP_FIELDS or field == "header" or "covariance" in field:
+            continue
+        value = getattr(msg, field)
+        name = f"{prefix}{field}"
+        if hasattr(value, "get_fields_and_field_types"):
+            _flatten(value, f"{name}.", out)
+        elif isinstance(value, (bool, int, float)):
+            out.append((name, float(value)))
+        elif isinstance(value, str):
+            continue
+        else:
+            try:
+                array = np.asarray(value, dtype=float).ravel()
+            except (TypeError, ValueError):
+                continue  # sequences of messages or strings
+            out.extend((f"{name}_{i}", float(x)) for i, x in enumerate(array))
+
+
+def free_run_name(output_dir: Path, name: str) -> str:
+    """``name``, or ``name_2``, ``name_3``, ... if a run of that name is already in ``output_dir``."""
+    candidate, n = name, 1
+    while (output_dir / candidate).exists():
+        n += 1
+        candidate = f"{name}_{n}"
+    return candidate
+
+
+@dataclass(frozen=True)
+class RecordedTopic:
+    """One topic to record: where, its message type, and the stream it becomes."""
+
+    topic: str
+    msg_type: type
+    stream: str
+
+
+class Recording:
+    """A recording of ``topics`` on ``node`` into an MCAP run. See the module docstring.
+
+    Use as a context manager, or call [start][Recording.start] and [stop][Recording.stop].
+
+    Args:
+        node: the node to subscribe on (the robot's node: it is already spun).
+        topics: what to record.
+        name: run directory name; default ``run_<date>_<time>``. An existing run is never
+            overwritten: ``name_2``, ``name_3``, ... are used instead.
+        output_dir: where run directories are written.
+        rate_hz: keep at most this many messages per second per topic; None keeps all.
+        notes: free text stored with the run.
+        metadata: more values for ``metadata.json`` (parameters of the experiment, ...).
+        save: False keeps the samples in memory only (``samples`` / ``to_dataframes``).
+        clock: local time source, for tests.
+    """
+
+    def __init__(
+        self,
+        node,
+        topics: Sequence[RecordedTopic],
+        name: str | None = None,
+        output_dir: str | Path = "data/runs",
+        rate_hz: float | None = 100.0,
+        notes: str = "",
+        metadata: dict[str, Any] | None = None,
+        save: bool = True,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if rate_hz is not None and rate_hz <= 0:
+            raise ValueError(f"rate_hz must be > 0 (or None to keep every message), got {rate_hz}")
+        if save and name is not None:
+            name = free_run_name(Path(output_dir), name)
+        streams = [t.stream for t in topics]
+        if len(set(streams)) != len(streams):
+            raise ValueError(f"Each topic needs its own stream name, got {streams}")
+        self.node = node
+        self.topics = tuple(topics)
+        self.rate_hz = rate_hz
+        self._clock = clock
+        self._period_s = 0.0 if rate_hz is None else 1.0 / rate_hz
+        self.metadata = {
+            "name": name,
+            "notes": notes,
+            "rate_hz": rate_hz,
+            "topics": {t.stream: t.topic for t in self.topics},
+            **(metadata or {}),
+        }
+        config = (
+            LoggingConfig.to_file(str(output_dir), run_name=name, notes=notes) if save else LoggingConfig.in_memory()
+        )
+        self._logger = ExperimentLogger(config, metadata=self.metadata)
+        self._subscriptions = []
+        self.t0: float | None = None
+        self.counts: dict[str, int] = {t.stream: 0 for t in self.topics}
+
+    # -- lifecycle ----------------------------------------------------------------------------
+
+    def __enter__(self) -> Recording:
+        self.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+    @property
+    def recording(self) -> bool:
+        return bool(self._subscriptions)
+
+    def start(self) -> None:
+        """Open the run and subscribe to the topics; time 0 of every stream is now."""
+        if self.t0 is not None:
+            raise RuntimeError("A Recording can only be started once")
+        self.metadata["start_wall_time_s"] = time.time()
+        self._logger.start()
+        self.t0 = self._clock()
+        for spec in self.topics:
+            callback = self._make_callback(spec)
+            self._subscriptions.append(
+                self.node.create_subscription(spec.msg_type, spec.topic, callback, qos_profile_sensor_data, raw=True)
+            )
+
+    def stop(self) -> None:
+        """Unsubscribe and write the run (blocks until every sample is on disk)."""
+        for subscription in self._subscriptions:
+            self.node.destroy_subscription(subscription)
+        self._subscriptions = []
+        if self.t0 is not None:
+            self._logger.stop()
+
+    # -- samples ------------------------------------------------------------------------------
+
+    def log(self, stream: str, values: dict[str, Any]) -> None:
+        """Add your own sample to ``stream`` (e.g. an event, a parameter that changed), now.
+
+        Values are numbers, arrays or strings. Thread-safe.
+        """
+        if self.t0 is None:
+            raise RuntimeError("Start the recording before logging to it")
+        if stream in self.counts:
+            raise ValueError(f"'{stream}' is a recorded topic's stream: log to another name")
+        self._logger.log_sample(stream, values, timestamp_s=self._clock() - self.t0)
+
+    def _make_callback(self, spec: RecordedTopic) -> Callable[[bytes], None]:
+        next_keep = [-np.inf]
+        period = self._period_s
+
+        def callback(raw: bytes) -> None:
+            now = self._clock()
+            if now < next_keep[0]:
+                return  # not decoded: decoding is the expensive part
+            # A fixed schedule (a "time since the last kept" test runs slow by a tick per
+            # period); restarted after a gap longer than a period.
+            next_keep[0] = next_keep[0] + period if now - next_keep[0] < period else now + period
+            msg = deserialize_message(raw, spec.msg_type)
+            values: dict[str, Any] = {}
+            header = getattr(msg, "header", None)
+            if header is not None:
+                values["t_s"] = header.stamp.sec + header.stamp.nanosec * 1e-9
+            values.update(flatten_message(msg))
+            self._logger.log_sample(spec.stream, values, timestamp_s=now - self.t0)
+            self.counts[spec.stream] += 1
+
+        return callback
+
+    # -- results ------------------------------------------------------------------------------
+
+    @property
+    def run_dir(self) -> Path | None:
+        """Where the run is written (None when not saved)."""
+        return self._logger.run_dir
+
+    @property
+    def samples(self) -> list[dict[str, Any]]:
+        """The samples kept in memory."""
+        return self._logger.samples
+
+    def to_dataframes(self, streams: list[str] | None = None):
+        """The samples kept in memory, one pandas DataFrame per stream."""
+        return self._logger.to_dataframes(streams)
+
+    def summary(self) -> str:
+        """Samples per recorded stream, e.g. for a print at the end of a run."""
+        return ", ".join(f"{stream} {n}" for stream, n in self.counts.items())

@@ -1,0 +1,3 @@
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qtip \"Glossary\"\\E$"}
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qhint \"Resources\"\\E$"}
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qtip \"SSH without the password\" TODO...\\E$"}

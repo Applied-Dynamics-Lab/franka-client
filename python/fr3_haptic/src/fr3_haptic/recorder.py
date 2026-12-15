@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+from arm_client.recording import flatten_message  # one copy, shared with Robot.record
 from franka_msgs.msg import FrankaRobotState
 from geometry_msgs.msg import TwistStamped, WrenchStamped
 from nav_msgs.msg import Odometry
@@ -30,39 +31,6 @@ from rclpy.serialization import deserialize_message
 from sensor_msgs.msg import JointState
 
 __all__ = ["DEFAULT_TOPICS", "RecordedTopic", "RobotStateRecorder", "StreamLog", "flatten_message"]
-
-_SKIP_FIELDS = {"frame_id", "name"}
-
-
-def flatten_message(msg, prefix: str = "") -> list[tuple[str, float]]:
-    """Every numeric field of a ROS message as ``(dotted_name, value)``, in field order.
-
-    Arrays expand to ``name_0, name_1, ...``; booleans become 0/1. Strings, ``name`` lists,
-    ``frame_id``, covariances and all headers are skipped (the caller keeps the top-level stamp).
-    """
-    out: list[tuple[str, float]] = []
-    _flatten(msg, prefix, out)
-    return out
-
-
-def _flatten(msg, prefix: str, out: list[tuple[str, float]]) -> None:
-    for field in msg.get_fields_and_field_types():
-        if field in _SKIP_FIELDS or field == "header" or "covariance" in field:
-            continue
-        value = getattr(msg, field)
-        name = f"{prefix}{field}"
-        if hasattr(value, "get_fields_and_field_types"):
-            _flatten(value, f"{name}.", out)
-        elif isinstance(value, (bool, int, float)):
-            out.append((name, float(value)))
-        elif isinstance(value, str):
-            continue
-        else:
-            try:
-                array = np.asarray(value, dtype=float).ravel()
-            except (TypeError, ValueError):
-                continue  # sequences of messages or strings
-            out.extend((f"{name}_{i}", float(x)) for i, x in enumerate(array))
 
 
 class StreamLog:

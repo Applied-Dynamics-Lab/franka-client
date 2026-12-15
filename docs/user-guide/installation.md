@@ -53,7 +53,7 @@ How to setup the client packages to control the robot arm via ROS2, Python, or M
 
 2. Clone the repo
 ```
-git clone git@github.com:McGill-Applied-Dynamics-Lab/adl-ros2.git
+git clone git@github.com:Applied-Dynamics-Lab/franka-client.git
 ```
 Because the repo is private (for now...), you will probably have to 
 [setup ssh with github](https://docs.github.com/en/authentication/connecting-to-github-with-ssh). 
