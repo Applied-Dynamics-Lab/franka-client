@@ -9,8 +9,9 @@ What each function measures:
 - `step_fits`: per step, a second-order response with dead time fitted along the step axis, from
   where the fingertip was to the step's target: natural frequency ωₙ, damping ratio ζ, delay, and
   the fraction reached (< 1: stuck short, friction). Design: ωₙ = √k (k 600 → 24.5 rad/s), ζ the
-  controller's; the sim (MuJoCo, k 600, ζ 1) fits ωₙ ≈ 34 rad/s, ζ ≈ 1.3 (2026-11-16 run), so
-  compare robot with sim, not with the design.
+  controller's. Runs logged with contact_lab's `run_episode` pair each action with the state
+  after it (10 ms ahead of fr3_gym's convention): their fits read ωₙ ≈ 34, ζ ≈ 1.3 for an ideal
+  ζ 1; `reach_counterpart.py` runs use fr3_gym's convention.
 - `move_lags`: per move, the time the fingertip trails the target (velocity cross-correlation).
   A second-order loop without velocity feedforward lags by about 2ζ/ωₙ (57 ms at ζ 0.7, 82 ms at 1.0).
 - `holds`: per segment, the last part of the hold: fingertip error (3-D), and with ``robot_state``

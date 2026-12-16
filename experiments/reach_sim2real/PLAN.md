@@ -25,11 +25,27 @@ Reading: the steady-state errors, their sign flipping with the direction, the cr
 and the yaw drift point to joint friction, which the sim does not model. That is one run: no
 spread yet.
 
-Fitted step responses (`analysis.py`, second order + dead time, 2026-12-16): the **robot follows
-the designed response** (ωₙ 24.5-26.5 rad/s for √600 = 24.5; ζ 0.78-0.83 for 0.7 set; delay 0-9 ms;
-72-100 % of each step reached), the **sim does not** (ωₙ ≈ 34 rad/s, ζ ≈ 1.27 for 24.5 and 1.0 set:
-an extra pole). So the sim's own controller/plant is a gap to explain too (sim side, §3). Move lag:
-robot 55-128 ms, sim 75 ms.
+Fitted step responses (`analysis.py`, second order + dead time, 2026-12-16): the robot fits
+ωₙ 24.5-26.5 rad/s (√600 = 24.5), ζ 0.78-0.83 (0.7 set), 72-100 % of each step reached. The sim
+**also follows its design** (ωₙ 24-25, ζ 0.99-1.03, `reach_counterpart.py` runs). The earlier
+ωₙ 34 / ζ 1.27 of the stored sim run was a logging offset: contact_lab's `run_episode` logs each
+action with the state *after* that control step, fr3_gym with the state it was computed from
+(10 ms apart); an ideal ζ 1 response shifted by 10 ms fits exactly 34.6 / 1.29.
+`reach_test.py --compare` still has that offset (settle time and move RMS; not rise or final error).
+
+First sim counterparts of `reach_0_20261215_161756` (2026-12-16, MuJoCo native joint friction):
+
+- Friction reproduces the **pattern**: stops short in the direction of motion, cross-axis errors
+  on z segments of the same shape, x/y steps never reaching 90 %, and the robot's apparent
+  ζ ≈ 0.8 (friction raises the fitted ζ of the ζ 0.7 sim to 0.77-0.98).
+- **Magnitude** needs more friction than 0.5 Nm: with Coulomb = the robot's held torques at rest
+  (`[1.1, 1.3, 0.9, 1.9, 0.9, 0.8, 0.25]` Nm) the z-move final error is 9.7 / 9.2 mm (robot 11.7 /
+  12.1) and the cross-axis peak 12.5 / 12.1 mm (robot 13.5 / 12.8). `friction_id.py` will give
+  the real values.
+- **Unexplained**: x/y moves lag about half as much in sim (-3.5 mm) as on the robot (-6.7 mm)
+  with every friction set tried. Candidates: viscous friction, the robot's model errors
+  (mass/inertia, Λ), torque limits; R4 (speed) separates them.
+- 2 ms command delay and the 1 Nm/ms rate limit change nothing here.
 
 ## 2. Questions, one experiment each
 
@@ -96,8 +112,13 @@ franka-client `experiments/reach_sim2real/` (runs in `$FRANKA_DATA_DIR/reach_sim
 fr3_gym: `steps`, `moves`, `approaches` programme builders, `ReachTask.describe()`,
 `segments_from_dicts`; `reach_metrics` ignores the tail after the programme.
 
-adl-python `feat/real`: sim options in contact_lab and `deploy/reach_counterpart.py <robot run>
---variant ...` writing `<run>/sim_<variant>/` (in progress).
+adl-python `feat/real` 06db56d (not pushed): contact_lab options, defaults unchanged
+(`FingertipOSC`: `damping_ratio`, `rotation_damping_ratio`, `target_delay`, `torque_rate_limit`;
+`JointFriction(coulomb, viscous, model="native"|"tanh")`, native = MuJoCo `frictionloss`, holds
+static friction; `ReachConfig`: `start_q`, `friction`, `command_delay`, `observation_delay`) and
+`deploy/reach_counterpart.py <robot run> [--variant nominal|zeta|friction|full] [--coulomb ...]
+[--variants-file yaml]` → `<run>/sim_<variant>/` (~10 s per variant), tests
+`packages/contact_lab/tests/test_reach_sim2real.py`.
 
 ## 7. Run order on the robot
 
