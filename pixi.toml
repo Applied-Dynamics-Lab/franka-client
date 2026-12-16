@@ -148,7 +148,7 @@ rerun-sdk = ">=0.24"
 [feature.humble.tasks]
 test-gym = "pytest python/fr3_gym/tests" # fr3_gym, without a robot
 test-viz = "pytest python/fr3_viz/tests" # fr3_viz, on synthetic runs
-viz = "fr3-viz serve" # web index of the runs under experiments/ and data/, replays in Rerun
+viz = "fr3-viz serve" # web index of the runs under $FRANKA_DATA_DIR, replays in Rerun (docs/packages/fr3-viz.md)
 
 # -----------------------------
 # MARK: Haptic

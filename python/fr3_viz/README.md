@@ -4,19 +4,29 @@ Replays of FR3 runs in [Rerun](https://rerun.io) (the robot in 3D, targets, plot
 a web page listing the runs with their metrics. It reads any `experiment_logger` run directory (`samples.mcap` +
 `metadata.json`), the same for robot runs (`fr3_gym`, `Robot.record`) and contact_lab's sim runs.
 
+Set your data folder once (e.g. in `~/.bashrc`); runs are searched there, and relative paths resolved there:
+
 ```bash
-pixi run -e humble viz                                    # index of experiments/ and data/ -> http://localhost:8000
-pixi run -e humble fr3-viz serve ~/data/nonprehensile     # other folders
-pixi run -e humble fr3-viz view experiments/pivot_sim2real/data/reach_0_20261215_161756   # desktop viewer
+export FRANKA_DATA_DIR=/usr/local/data/$USER/data
+```
+
+```bash
+pixi run -e humble viz                                    # index of $FRANKA_DATA_DIR -> http://localhost:8000
+pixi run -e humble fr3-viz serve pivot_sim2real ~/other   # other folders (relative: in $FRANKA_DATA_DIR)
+pixi run -e humble fr3-viz view RUN                       # desktop viewer
 pixi run -e humble fr3-viz convert RUN [-o FILE.rrd]      # write the replay only
 pixi run -e humble fr3-viz list                           # the index in the terminal
 ```
 
+Without `FRANKA_DATA_DIR`, franka-client's `experiments/` and `data/` are searched. User guide (setup, busy ports,
+debugging a policy): [docs/packages/fr3-viz.md](../../docs/packages/fr3-viz.md).
+
 Click a run's name on the index to open its replay in Rerun's web viewer (a second local server, port 9090,
 same version as the SDK). The first open converts the run (a few seconds). The replay is then cached in
 `<run>/.fr3_viz/replay.rrd`, next to `summary.json` with the index metrics. Both are redone when the recording or
-fr3_viz changes (restart the server after changing fr3_viz). From another machine: `--host 0.0.0.0`, then open
-`http://<this machine>:8000`. Nothing leaves the network.
+fr3_viz changes (restart the server after changing fr3_viz). If port 8000 or 9090 is taken, the server stops and
+prints the command with the next free ports (`--port`, `--viewer-port`). From another machine: `--host 0.0.0.0`,
+then open `http://<this machine>:8000`. Nothing leaves the network.
 
 In the viewer:
 - The time bar at the bottom has play/pause, the playback speed (click `1.00x`; e.g. 0.25x) and loop.
@@ -40,8 +50,8 @@ contact_lab's names), so any task's runs get the parts they logged:
 
 Left: the 3D view, **Summary** (metrics, this run vs sim) and **Events** (the run's events and the task's segments).
 
-**Sim overlay.** Robot reach runs are overlaid with contact_lab's sim run `$NONPREHENSILE_DATA/reach/sim` (default
-`~/data/nonprehensile/reach/sim`) when it exists. Use `--sim PATH` for another run, `--no-sim` for none. The sim is
+**Sim overlay.** Robot reach runs are overlaid with contact_lab's sim run `reach/sim` under `$NONPREHENSILE_DATA`,
+else the first found of `$FRANKA_DATA_DIR/nonprehensile` and `~/data/nonprehensile`. Use `--sim PATH` for another run, `--no-sim` for none. The sim is
 drawn from the robot's start (the task's `start` metric, else the fingertip at `reset`), and both are aligned on
 the first action (time 0). Its fingertip, tracking error, tilt and metrics are shown next to the run's.
 

@@ -13,19 +13,30 @@ import rerun as rr
 
 from .layout import Layout
 from .metrics import all_metrics
-from .run import Run
+from .run import Run, data_dir, resolve
 
-# sim runs robot runs are compared with by default, per task (contact_lab's runs)
-SIM_ROOT = Path(os.environ.get("NONPREHENSILE_DATA", "~/data/nonprehensile")).expanduser()
-DEFAULT_SIM = {"reach": SIM_ROOT / "reach" / "sim"}
+# sim runs robot runs are compared with by default, per task: contact_lab's runs, relative to
+# $NONPREHENSILE_DATA, else the first of $FRANKA_DATA_DIR/nonprehensile and ~/data/nonprehensile found
+DEFAULT_SIM = {"reach": Path("reach") / "sim"}
+
+
+def sim_roots() -> list[Path]:
+    if os.environ.get("NONPREHENSILE_DATA"):
+        return [Path(os.environ["NONPREHENSILE_DATA"]).expanduser()]
+    roots = [Path("~/data/nonprehensile").expanduser()]
+    d = data_dir()
+    return ([d / "nonprehensile"] if d is not None else []) + roots
 
 
 def default_sim(run: Run) -> Path | None:
     """The sim run a robot run is compared with by default (reach: contact_lab's ``reach_test.py --record --run sim``)."""
-    if not run.is_robot:
+    if not run.is_robot or run.task not in DEFAULT_SIM:
         return None
-    p = DEFAULT_SIM.get(run.task)
-    return p if p is not None and (p / "samples.mcap").is_file() else None
+    for root in sim_roots():
+        p = root / DEFAULT_SIM[run.task]
+        if (p / "samples.mcap").is_file():
+            return p
+    return None
 
 
 def dry_layout(run: Run, sim: Run | None, metrics: dict, sim_metrics: dict | None) -> Layout:
@@ -41,8 +52,8 @@ def dry_layout(run: Run, sim: Run | None, metrics: dict, sim_metrics: dict | Non
 def convert(run_dir, out: str | Path | None = None, sim: str | Path | None | bool = None) -> tuple[Path, dict]:
     """Write `run_dir` as a ``.rrd`` (default ``<run>/.fr3_viz/replay.rrd``). `sim`: a sim run to
     overlay; None picks the default for the task, False none. Returns `(path, metrics)`."""
-    run = Run.load(run_dir)
-    sim_path = default_sim(run) if sim is None else (Path(sim).expanduser() if sim else None)
+    run = Run.load(resolve(run_dir))
+    sim_path = default_sim(run) if sim is None else (resolve(sim) if sim else None)
     sim_run = Run.load(sim_path) if sim_path is not None else None
     out = Path(out) if out is not None else run.path / ".fr3_viz" / "replay.rrd"
     out.parent.mkdir(parents=True, exist_ok=True)

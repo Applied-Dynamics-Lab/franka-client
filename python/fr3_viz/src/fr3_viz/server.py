@@ -12,6 +12,7 @@ host the page was requested from, so it also works from another machine on the n
 from __future__ import annotations
 
 import base64
+import socket
 import threading
 import urllib.parse
 from http import HTTPStatus
@@ -126,6 +127,24 @@ def make_handler(server: RunServer):
             self.end_headers()
 
     return Handler
+
+
+def port_free(port: int, host: str = "") -> bool:
+    """Whether `port` can be listened on (`host` "": all interfaces, as Rerun's web viewer does)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((host, port))
+        except OSError:
+            return False
+    return True
+
+
+def next_free_port(port: int, host: str = "", avoid: tuple[int, ...] = (), tries: int = 100) -> int | None:
+    for p in range(port + 1, port + 1 + tries):
+        if p not in avoid and port_free(p, host):
+            return p
+    return None
 
 
 def serve(roots, host: str = "localhost", port: int = 8000, viewer_port: int = 9090, sim=None, open_browser: bool = False) -> None:

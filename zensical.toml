@@ -53,6 +53,7 @@ nav = [
     ] },
     { "Packages" = [
         "packages/packages.md",
+        "packages/fr3-viz.md",
         # "packages/adg-ros2-utils.md",
         # "packages/robot-arm.md",
         # "packages/robot-tasks.md",

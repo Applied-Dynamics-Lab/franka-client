@@ -11,11 +11,31 @@ so a robot run and its sim line up.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+DATA_ENV = "FRANKA_DATA_DIR"
+
+
+def data_dir() -> Path | None:
+    """``$FRANKA_DATA_DIR``: each user's data folder (runs are searched there, relative paths resolved there)."""
+    value = os.environ.get(DATA_ENV, "").strip()
+    return Path(value).expanduser().resolve() if value else None
+
+
+def resolve(path) -> Path:
+    """`path` as given if it exists (or is absolute), else relative to ``$FRANKA_DATA_DIR`` if found there."""
+    p = Path(path).expanduser()
+    if p.exists() or p.is_absolute():
+        return p
+    d = data_dir()
+    if d is not None and (d / p).exists():
+        return d / p
+    return p
 
 
 def is_run_dir(path: Path) -> bool:

@@ -148,3 +148,44 @@ def test_server(server, runs):
     with pytest.raises(urllib.error.HTTPError) as e:  # only runs of the index are served
         _get(f"{server}/rrd/{run_id('/etc')}.rrd")
     assert e.value.code == 404
+
+
+def test_data_dir(runs, monkeypatch, tmp_path):
+    from fr3_viz.cli import FALLBACK_ROOTS, default_roots
+    from fr3_viz.run import resolve
+
+    monkeypatch.delenv("FRANKA_DATA_DIR", raising=False)
+    assert default_roots() == FALLBACK_ROOTS
+    monkeypatch.setenv("FRANKA_DATA_DIR", str(runs["root"]))
+    assert default_roots() == [runs["root"].resolve()]
+    assert resolve("exp/reach_ok") == runs["root"].resolve() / "exp" / "reach_ok"  # relative to the data dir
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "exp").mkdir()
+    assert resolve("exp") == tmp_path.joinpath("exp").relative_to(tmp_path)  # the current folder first
+    out, _ = convert("exp/reach_ok", tmp_path / "r.rrd", sim=False)
+    assert out.is_file()
+
+
+def test_busy_port(capsys):
+    import socket
+
+    from fr3_viz.cli import main
+    from fr3_viz.server import port_free
+
+    with socket.socket() as busy:
+        busy.bind(("", 0))
+        busy.listen()
+        port = busy.getsockname()[1]
+        assert not port_free(port)
+        with pytest.raises(SystemExit) as e:
+            with socket.socket() as probe:  # a free port for the viewer
+                probe.bind(("", 0))
+                viewer = probe.getsockname()[1]
+            main(["serve", "some/folder", "--port", str(port), f"--viewer-port={viewer}"])
+    message = str(e.value)
+    assert f"port {port} (index) already in use" in message
+    command = message.strip().splitlines()[-1].split()
+    assert command[:6] == ["pixi", "run", "-e", "humble", "fr3-viz", "serve"] and "some/folder" in command
+    new_port = int(command[command.index("--port") + 1])
+    assert new_port > port and port_free(new_port) and command.count("--port") == 1
+    assert command[command.index("--viewer-port") + 1] == str(viewer)  # the free one is kept
