@@ -51,6 +51,7 @@ from scipy.spatial.transform import Rotation
 
 from .block import BlockReader, missing_log_values
 from .clock import FixedRateClock
+from .gcstats import GcMonitor, GcPause
 from .safety import SafetyLimits, SafetyMonitor
 from .state import DEFAULT_TIP_IN_FLANGE, DEFAULT_WRENCH_SIGN, Snapshot, controller_target, snapshot_from_state
 from .task import Task, as_command
@@ -82,6 +83,10 @@ class FR3Env(gym.Env):
             ``step`` and ``task`` streams to, or None.
         dry_run: shadow mode, nothing is commanded.
         wait_state_timeout: longest wait for a fresh robot state at reset [s].
+        gc_during_episode: Python's garbage collector during an episode (`gcstats.GcPause`):
+            ``"on"`` as usual, ``"freeze"`` (the objects of the setup no longer scanned) or
+            ``"off"``. A collection stops every thread: a full one takes ~50-150 ms on the client. Either way, ``gc_ms`` / ``gc_gen`` on the
+            ``obs`` stream give the collections since the previous step.
         camera: an ``arm_client.perception.Camera`` running a ``BlockTracker``, started (e.g.
             ``make_block_camera()``); its block goes into ``snapshot.block``, the logs and
             ``info``. Required by a task with ``observes_block``.
@@ -110,6 +115,7 @@ class FR3Env(gym.Env):
         wait_block_timeout: float = 2.0,
         now: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        gc_during_episode: str = "on",
         pose_factory: Callable[[NDArray, Rotation], Any] = _arm_client_pose,
     ) -> None:
         self.robot = robot
@@ -126,6 +132,9 @@ class FR3Env(gym.Env):
         self._sleep = sleep
         self._pose_factory = pose_factory
         self.clock = FixedRateClock(1.0 / task.rate, now=now, sleep=sleep)
+        self.gc_during_episode = gc_during_episode
+        self._gc_monitor = GcMonitor.instance()
+        self._gc_pause = GcPause(gc_during_episode)
         if task.observes_block and camera is None:
             raise ValueError(f"{type(task).__name__} observes the block: pass camera= (arm_client.perception.make_block_camera)")
         self.block_reader = BlockReader(camera, pivot_y=pivot_y, now=now) if camera is not None else None
@@ -323,6 +332,8 @@ class FR3Env(gym.Env):
             self._publish(self.target, self.force)
         self._held = True
         self._running = True
+        self._gc_pause.pause()  # "freeze" / "off": a full collection now, none during the episode
+        self._gc_monitor.take()  # count from the episode's start
         self.clock.start()
         obs = self.task.observe(snapshot, self.target, 0.0)
         if self.recording is not None:
@@ -374,6 +385,7 @@ class FR3Env(gym.Env):
         self.abort_reason = reason
         self._running = False
         self._hold_here()
+        self._gc_pause.resume()
         if self.recording is not None:
             self.recording.log("event", {"label": "abort", "reason": reason, "t": self.t})
         print(f"[fr3_gym] episode aborted at t={self.t:.2f} s: {reason}")
@@ -385,12 +397,14 @@ class FR3Env(gym.Env):
             self.force = np.zeros(3)
             if not self.dry_run and self.target is not None:
                 self._publish(self.target, self.force)
+        self._gc_pause.resume()  # after the force is zeroed: the collection may take a while
         if self.recording is not None:
             self.recording.log("event", {"label": label, "t": self.t})
 
     def close(self) -> None:
         if self._running:
             self.end_episode("close")
+        self._gc_pause.resume()
         if not self.dry_run:
             if self.task.sends_force:
                 self.robot.publish_target(force=np.zeros(3), torque=np.zeros(3))
@@ -467,6 +481,7 @@ class FR3Env(gym.Env):
         Same layout as contact_lab's ``run_episode`` logs, so robot and sim runs load the same way
         (e.g. ``reach_test.py --compare sim <robot run>``).
         """
+        gc_ms, gc_gen, _ = self._gc_monitor.take()  # collections since the previous step (they stop the loop)
         if self.recording is None:
             return
         sent = {"target": self.target, **self.task.info(snapshot, self.target, t_sent)}
@@ -487,6 +502,8 @@ class FR3Env(gym.Env):
                 "force_norm": snapshot.force_norm,
                 "lateness": lateness,
                 "state_age": self._now() - snapshot.received,
+                "gc_ms": gc_ms,
+                "gc_gen": gc_gen,
                 "state_stamp": snapshot.stamp,
                 "command_success_rate": snapshot.command_success_rate,
                 **self._block_log(snapshot),

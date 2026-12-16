@@ -91,9 +91,18 @@ def missing_log_values() -> dict[str, NDArray | float]:
     """`BlockObservation.log_values` keys, all NaN: the block not seen yet (same stream layout)."""
     nan = float("nan")
     return {
-        "block_pos": np.full(3, nan), "block_quat": np.full(4, nan), "tilt": nan, "slip": nan,
-        "block_visible": 0.0, "block_age": nan, "block_latency": nan, "block_stamp": nan,
-        "block_seq": nan, "block_n_tags": 0.0, "block_error_px": nan, "edge_y": nan,
+        "block_pos": np.full(3, nan),
+        "block_quat": np.full(4, nan),
+        "tilt": nan,
+        "slip": nan,
+        "block_visible": 0.0,
+        "block_age": nan,
+        "block_latency": nan,
+        "block_stamp": nan,
+        "block_seq": nan,
+        "block_n_tags": 0.0,
+        "block_error_px": nan,
+        "edge_y": nan,
     }
 
 

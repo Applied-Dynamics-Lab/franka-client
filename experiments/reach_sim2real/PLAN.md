@@ -47,6 +47,14 @@ First sim counterparts of `reach_0_20261215_161756` (2026-12-16, MuJoCo native j
   (mass/inertia, Λ), torque limits; R4 (speed) separates them.
 - 2 ms command delay and the 1 Nm/ms rate limit change nothing here.
 
+R6, first session (2026-12-16, `session_r6_20261216_173047`, 4 × 60 s shadow runs): lateness and
+state age p99 ≈ 1 ms, but 1-3 stalls per minute of 90-135 ms in every run, the loop late and the
+state old by the same amount and every stream silent at once, with or without the 1 kHz robot
+state recorded. The loop never waits on the state, so the whole client process stopped. Suspect:
+Python's garbage collector (a full collection takes ~50 ms offline with the study's imports,
+47 → 0.9 ms after `gc.freeze()`). fr3_gym now logs `gc_ms` / `gc_gen` per step and has
+`gc_during_episode="freeze" | "off"`; R6 rerun with `gc_on` / `gc_freeze` / `gc_off` decides it.
+
 ## 2. Questions, one experiment each
 
 | # | Question | Conditions (robot) | Measured | Sim counterpart |
@@ -124,7 +132,9 @@ static friction; `ReachConfig`: `start_q`, `friction`, `command_delay`, `observa
 
 All from franka-client, `pixi run -e humble python experiments/reach_sim2real/<script>`:
 
-1. `r6_timing.py --dry-run` (4 min, nothing moves): timing distributions, recording on/off.
+1. `r6_timing.py --dry-run` (6 min, nothing moves): stalls with the collector on / frozen / off;
+   `analysis.py --timing <session>`. Then use the winning `gc_during_episode` in `common.py` (and
+   in run_fr3.py) for every later run.
 2. `friction_id.py` (~13 min): the friction per joint → fill `COMPENSATION` (R3) and the sim's
    friction variant.
 3. `r1_baseline.py` (5 × 22 s), `r3_friction.py` (approaches, small steps), `r2_steps.py`

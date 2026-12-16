@@ -74,6 +74,8 @@ class Condition:
         record_robot_state: also record the 1 kHz ``FrankaRobotState`` (kept at 100 Hz). Needed
             for the joint torques (friction).
         limits: safety limits for this condition (default `LIMITS`).
+        gc_during_episode: Python's garbage collector during the episode (FR3Env): ``"on"``,
+            ``"freeze"`` or ``"off"``.
     """
 
     name: str
@@ -84,6 +86,7 @@ class Condition:
     tail: float = 0.5
     record_robot_state: bool = True
     limits: SafetyLimits | None = None
+    gc_during_episode: str = "on"
 
     @property
     def duration(self) -> float:
@@ -137,6 +140,7 @@ def run_episode(robot, condition: Condition, run, dry_run: bool, **env_kwargs) -
         limits=condition.limits or LIMITS,
         recording=run,
         dry_run=dry_run,
+        gc_during_episode=condition.gc_during_episode,
         **env_kwargs,
     )
     info = {"abort": None}
@@ -201,6 +205,7 @@ def run_study(name: str, conditions: list[Condition], notes: str, args: argparse
                     "tip_in_flange": list(TIP_IN_FLANGE),
                     "limits": (condition.limits or LIMITS).__dict__,
                     "dry_run": args.dry_run,
+                    "gc_during_episode": condition.gc_during_episode,
                 }
                 with robot.record(run_name, output_dir=DATA_DIR, notes=notes, metadata=metadata, robot_state=condition.record_robot_state) as run:
                     info = run_episode(robot, condition, run, args.dry_run)

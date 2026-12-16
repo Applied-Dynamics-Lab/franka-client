@@ -2,6 +2,7 @@
 
     pixi run -e humble python experiments/reach_sim2real/analysis.py SESSION.json [...]   # per condition, robot vs sim
     pixi run -e humble python experiments/reach_sim2real/analysis.py RUN_DIR [...]
+    pixi run -e humble python experiments/reach_sim2real/analysis.py --timing SESSION.json   # loop stalls vs GC
 
 What each function measures:
 
@@ -257,6 +258,46 @@ def hysteresis(run: dict) -> list[dict]:
     return out
 
 
+def timing(run_dir, stall_ms: float = 30.0) -> dict:
+    """Loop timing of a run: lateness / state age percentiles, and each stall (a step period
+    longer than `stall_ms`) with the garbage collection time logged on that step (``gc_ms``)."""
+    obs = load_streams(run_dir)["obs"].sort_values("ts")
+    ts = obs["ts"].to_numpy(dtype=float)
+    period = np.diff(ts) * 1e3
+    late, age = obs["lateness"].to_numpy() * 1e3, obs["state_age"].to_numpy() * 1e3
+    gc_ms = obs["gc_ms"].to_numpy(dtype=float) if "gc_ms" in obs else np.full(len(obs), np.nan)
+    gc_gen = obs["gc_gen"].to_numpy(dtype=float) if "gc_gen" in obs else np.full(len(obs), np.nan)
+    stalls = [
+        {"t": float(ts[i + 1] - ts[0]), "period_ms": float(period[i]), "gc_ms": float(gc_ms[i + 1]), "gc_gen": int(gc_gen[i + 1]) if np.isfinite(gc_gen[i + 1]) else None}
+        for i in np.flatnonzero(period > stall_ms)
+    ]
+    duration = float(ts[-1] - ts[0])
+    return {
+        "duration_s": duration,
+        "late_ms_p99": float(np.percentile(late, 99)),
+        "late_ms_max": float(late.max()),
+        "state_age_ms_p99": float(np.percentile(age, 99)),
+        "state_age_ms_max": float(age.max()),
+        "stalls_per_min": 60.0 * len(stalls) / duration if duration > 0 else np.nan,
+        "gc_full_per_min": 60.0 * float(np.sum(gc_gen == 2)) / duration if duration > 0 else np.nan,
+        "gc_ms_max": float(np.nanmax(gc_ms)) if np.isfinite(gc_ms).any() else np.nan,
+        "stalls": stalls,
+    }
+
+
+def timing_report(paths) -> None:
+    runs = []
+    for p in paths:
+        runs += session_runs(p) if str(p).endswith(".json") else [Path(p)]
+    for r in runs:
+        m = timing(r)
+        meta = json.loads((r / "metadata.json").read_text())
+        head = {k: round(v, 2) for k, v in m.items() if k != "stalls"}
+        print(f"{r.name} (gc {meta.get('gc_during_episode', 'on')}): {head}")
+        for st in m["stalls"]:
+            print(f"    stall at {st['t']:6.2f} s: {st['period_ms']:5.0f} ms, gc on that step {st['gc_ms']:6.1f} ms (generation {st['gc_gen']})")
+
+
 # -- comparisons --------------------------------------------------------------------------------------
 
 
@@ -335,4 +376,7 @@ def report(paths) -> None:
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    report(sys.argv[1:])
+    if sys.argv[1] == "--timing":
+        timing_report(sys.argv[2:])
+    else:
+        report(sys.argv[1:])

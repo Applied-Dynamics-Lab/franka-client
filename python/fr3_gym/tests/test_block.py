@@ -100,9 +100,7 @@ def test_episode_with_block_in_the_observation():
 
 
 def test_stale_block_aborts_the_episode():
-    env, robot, ft, camera = make_env(
-        BlockReach(ReachConfig(dwell=0.1, move_time=0.2)), camera=True, limits=SafetyLimits(max_block_age=0.1)
-    )
+    env, robot, ft, camera = make_env(BlockReach(ReachConfig(dwell=0.1, move_time=0.2)), camera=True, limits=SafetyLimits(max_block_age=0.1))
     camera.capture()
     env.reset()
     env.step(np.zeros(0))
@@ -116,8 +114,7 @@ def test_stale_block_aborts_the_episode():
 
 def test_camera_is_only_logged_for_tasks_that_do_not_observe_it():
     log = Log()
-    env, robot, ft, camera = make_env(ReachTask(ReachConfig(dwell=0.1, move_time=0.2)), camera=True,
-                                      recording=log, wait_block_timeout=0.05)
+    env, robot, ft, camera = make_env(ReachTask(ReachConfig(dwell=0.1, move_time=0.2)), camera=True, recording=log, wait_block_timeout=0.05)
     camera.capture(visible=False)
     env.reset()  # block never seen: no abort, NaN in the logs (same stream layout)
     obs, r, terminated, truncated, info = env.step(np.zeros(0))

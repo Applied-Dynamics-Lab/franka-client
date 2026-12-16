@@ -60,6 +60,10 @@ dry_run=False, camera=None, ...)`
 - `controller_point_in_flange`: the point the controller tracks; None = the Desk EE (`F_T_EE`).
   Once the server's `ee_offset` is the fingertip, pass `tip_in_flange`.
 - `dry_run=True`: shadow mode, the same loop on the live state, nothing moved or published.
+- `gc_during_episode`: `"on"` (default), `"freeze"` or `"off"`. A full Python garbage collection
+  stops every thread of the process (~50 ms on the client with arm_client loaded, up to 135 ms
+  seen in runs): `"freeze"` takes the setup's objects out of the collections during the episode
+  (`fr3_gym.gcstats`).
 
 ### `TargetTask(rate=50, episode_time=8, start_q=Q_READY, observes_block=False, sends_force=True)`
 
@@ -99,7 +103,8 @@ is zeroed first. `step()` after an abort raises `EpisodeAborted`.
 Per step, on the same clock: stream `action` (`target`, `force`, the `log=` values: same keys
 and shapes at every step) and stream `obs` (`fingertip`, `joint_q`, `joint_qd`,
 `flange_wrench`, `force_norm`, `lateness`, `state_age`, `state_stamp`,
-`command_success_rate`, block values). Stream `event`: `reset`, `tare`, `abort`, and the
+`command_success_rate`, `gc_ms` / `gc_gen` (Python garbage collection time since the previous
+step, highest generation, -1 none), block values). Stream `event`: `reset`, `tare`, `abort`, and the
 `end_episode` labels.
 
 ### Task metrics (`fr3_gym.tasks.TASK_METRICS`)
