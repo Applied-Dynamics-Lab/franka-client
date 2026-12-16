@@ -465,7 +465,7 @@ def cmd_calibrate_extrinsics(args, robot) -> int:
         print(f"fr3 calibrate: {e}", file=sys.stderr)
         return 1
     he = HandEyeCalibration(min_poses=min(args.poses, 10))
-    print("board fixed on the hand. Move the hand (`fr3 teleop` in another terminal) to a\n"
+    print("board fixed on the hand. Move the hand (by hand, or `fr3 teleop` in another terminal) to a\n"
           "new pose, board facing the camera, tilted differently each time; hold still and press Enter.")
     try:
         robot.wait_until_ready()
@@ -473,9 +473,12 @@ def cmd_calibrate_extrinsics(args, robot) -> int:
         while he.n_poses < args.poses:
             if input(f"pose {he.n_poses + 1}/{args.poses}: Enter to capture, q to stop ").strip().lower() == "q":
                 break
-            first = robot.fk()
+            asked, first = time.time(), robot.fk()
             time.sleep(0.2)
             second = robot.fk()
+            if robot.get_state_update_times()["joint"] < asked:  # fk() would return the old pose, "still"
+                print("  no new joint positions from the robot: is the server still running? try again")
+                continue
             after = time.monotonic()
             # frames that arrived after the hand stopped (arrival clock: the capture stamp is not trusted)
             sample = None if _hand_moved(first, second) else _fresh_sample(camera, after)

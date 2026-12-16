@@ -218,6 +218,7 @@ def test_calibrate_extrinsics_from_first_pose_to_saved_file(tmp_path, capsys, mo
         return Pose(state["T"][:3, 3].copy(), Rotation.from_matrix(state["T"][:3, :3]))
 
     robot.fk = fk
+    robot.get_state_update_times = lambda: {"joint": time.time() - (5.0 if state["prompts"] == 5 else 0.0)}
 
     class Source(FrameSource):
         def start(self): ...
@@ -249,7 +250,8 @@ def test_calibrate_extrinsics_from_first_pose_to_saved_file(tmp_path, capsys, mo
 
     assert cli.main(["calibrate", "extrinsics", "--poses", "10", "--calibration", str(file), "--yes"],
                     connect_fn=lambda ns: robot) == 0
-    assert state["prompts"] == 11 and "the hand moved" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert state["prompts"] == 12 and "the hand moved" in out and "no new joint positions" in out
     saved = CameraCalibration.load(file)
     np.testing.assert_allclose(saved.T_base_cam, T_base_cam, atol=1e-6)
     assert saved.has_intrinsics and saved.hand_eye_residual["position_mm"] < 1e-3
