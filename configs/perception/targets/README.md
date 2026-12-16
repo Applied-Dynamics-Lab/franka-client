@@ -26,7 +26,7 @@ The black square plus its white border must fit on the face, so the square is at
 | 30 mm | 24 mm |
 
 Lower blocks have no room for a tag that is seen reliably from 0.5-0.6 m.
-Use one size at a time: both tags on the block have the same `marker_size`.
+Tags 20 and 21 of different size: give each one in `sizes`, e.g. `sizes: {20: 0.040, 21: 0.032}`.
 
 ## Set
 
