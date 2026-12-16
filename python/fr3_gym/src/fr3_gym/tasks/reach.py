@@ -59,6 +59,51 @@ def reach_programme(config: ReachConfig) -> list[Segment]:
     return segments
 
 
+AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
+
+
+def steps(sizes, axes="xyz", dwell: float = 1.0) -> list[Segment]:
+    """For each axis and size: a step out of `size` [m] and back, each held `dwell` [s]."""
+    out = []
+    for axis in axes:
+        for size in sizes:
+            for sign in (1.0, -1.0):
+                out.append(Segment("step", tuple(sign * size * np.asarray(AXES[axis])), 0.0, dwell))
+    return out
+
+
+def moves(size: float, times, axes="xyz", dwell: float = 1.0) -> list[Segment]:
+    """For each axis and travel time [s]: a minimum-jerk move out of `size` [m] and back, each held `dwell` [s]."""
+    out = []
+    for axis in axes:
+        for travel in times:
+            for sign in (1.0, -1.0):
+                out.append(Segment("move", tuple(sign * size * np.asarray(AXES[axis])), float(travel), dwell))
+    return out
+
+
+def approaches(target: float, overshoot: float, axes="xyz", travel: float = 2.0, dwell: float = 1.5) -> list[Segment]:
+    """Reach the same point (`target` [m] out along each axis) from both sides: from below, then from beyond it.
+
+    Out to `target` (held), further to `target + overshoot`, back to `target` (held), back to the
+    start. The two holds at the same target show the friction deadband (hysteresis).
+    """
+    out = []
+    for axis in axes:
+        a = np.asarray(AXES[axis])
+        for offset in (target, overshoot, -overshoot, -target):
+            out.append(Segment("move", tuple(offset * a), travel, dwell))
+    return out
+
+
+def segments_to_dicts(segments: list[Segment]) -> list[dict]:
+    return [{"kind": s.kind, "offset": [float(v) for v in s.offset], "travel": float(s.travel), "dwell": float(s.dwell)} for s in segments]
+
+
+def segments_from_dicts(rows: list[dict]) -> list[Segment]:
+    return [Segment(r["kind"], tuple(float(v) for v in r["offset"]), float(r["travel"]), float(r["dwell"])) for r in rows]
+
+
 def _min_jerk(s: float) -> float:
     s = min(max(s, 0.0), 1.0)
     return s**3 * (10.0 - 15.0 * s + 6.0 * s * s)
@@ -102,6 +147,18 @@ class ReachTask(Task):
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, shape=(3,), dtype=np.float64)
         self.action_space = gym.spaces.Box(-1.0, 1.0, shape=(0,), dtype=np.float64)
         self.start = np.zeros(3)
+
+    def describe(self, tip_in_flange=None) -> dict:
+        """The programme, for the run's metadata (``metadata["reach"]``): what a sim counterpart replays
+        (adl-python ``reach_counterpart.py``)."""
+        out = {
+            "segments": segments_to_dicts(self.segments),
+            "start_q": [float(q) for q in self.start_q],
+            "control_rate": float(self.rate),
+        }
+        if tip_in_flange is not None:
+            out["tip_in_flange"] = [float(v) for v in tip_in_flange]
+        return out
 
     def reset(self, snapshot: Snapshot, options: dict | None = None) -> NDArray:
         self.start = snapshot.fingertip.copy()

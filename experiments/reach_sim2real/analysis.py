@@ -1,0 +1,337 @@
+"""Analysis of the reach sim2real runs (robot and sim counterparts). No ROS needed.
+
+    pixi run -e humble python experiments/reach_sim2real/analysis.py SESSION.json [...]   # per condition, robot vs sim
+    pixi run -e humble python experiments/reach_sim2real/analysis.py RUN_DIR [...]
+
+What each function measures:
+
+- `summarize`: one line per run (outcome, timing, final errors), printed by the experiment scripts.
+- `step_fits`: per step, a second-order response with dead time fitted along the step axis, from
+  where the fingertip was to the step's target: natural frequency ωₙ, damping ratio ζ, delay, and
+  the fraction reached (< 1: stuck short, friction). Design: ωₙ = √k (k 600 → 24.5 rad/s), ζ the
+  controller's; the sim (MuJoCo, k 600, ζ 1) fits ωₙ ≈ 34 rad/s, ζ ≈ 1.3 (2026-11-16 run), so
+  compare robot with sim, not with the design.
+- `move_lags`: per move, the time the fingertip trails the target (velocity cross-correlation).
+  A second-order loop without velocity feedforward lags by about 2ζ/ωₙ (57 ms at ζ 0.7, 82 ms at 1.0).
+- `holds`: per segment, the last part of the hold: fingertip error (3-D), and with ``robot_state``
+  the joint torques the controller commands (``tau_J_d``, gravity excluded) and the joint speeds.
+  At rest, a torque held with the arm still is friction holding it (a lower bound of the breakaway).
+- `hysteresis`: for `approaches` programmes, the same target reached from below and from beyond:
+  the gap between the two holds along the axis is the friction deadband.
+- `compare`: per segment, the metrics of a robot run and of its sim counterparts
+  (``<run>/sim_<variant>/``, adl-python ``reach_counterpart.py``).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from experiment_logger import load_streams
+from fr3_gym.tasks import reach_metrics
+from fr3_gym.tasks.reach_metrics import _origin, find_segments
+
+HOLD_WINDOW = 0.3  # [s] end of each hold used for the rest values
+FIT_WINDOW = 0.5  # [s] of each step response fitted
+
+
+# -- loading ----------------------------------------------------------------------------------------
+
+
+def load(run_dir) -> dict:
+    """The arrays of a run on the action clock (one sample per control step)."""
+    run_dir = Path(run_dir)
+    streams = load_streams(run_dir)
+    meta = json.loads((run_dir / "metadata.json").read_text()) if (run_dir / "metadata.json").is_file() else {}
+    action, obs = streams["action"].sort_values("ts"), streams["obs"].sort_values("ts")
+    n = min(len(action), len(obs))
+
+    def cols(df, name, k):
+        names = [f"{name}_{i}" for i in range(k)]
+        return df[names].to_numpy(dtype=float)[:n] if all(c in df for c in names) else None
+
+    out = {
+        "dir": run_dir,
+        "meta": meta,
+        "streams": streams,
+        "t": action["ts"].to_numpy(dtype=float)[:n],
+        "phase": action["phase"].to_numpy(dtype=float)[:n] if "phase" in action else np.zeros(n),
+        "target": cols(action, "target", 3),
+        "tip": cols(obs, "fingertip", 3),
+        "q": cols(obs, "joint_q", 7),
+        "qd": cols(obs, "joint_qd", 7),
+    }
+    rs = streams.get("robot_state")
+    if rs is not None and "desired_joint_state.effort_0" in rs:
+        rs = rs.sort_values("ts")
+        out["rs_t"] = rs["ts"].to_numpy(dtype=float)
+        out["tau_d"] = rs[[f"desired_joint_state.effort_{i}" for i in range(7)]].to_numpy(dtype=float)
+        out["tau"] = rs[[f"measured_joint_state.effort_{i}" for i in range(7)]].to_numpy(dtype=float)
+        out["dq"] = rs[[f"measured_joint_state.velocity_{i}" for i in range(7)]].to_numpy(dtype=float)
+    return out
+
+
+def segments(run: dict):
+    events = run["streams"].get("event")
+    origin = _origin(events, run["target"], run["tip"])
+    count = len(run["meta"].get("reach", {}).get("segments", [])) or None  # the tail is not a segment
+    return [s for s in find_segments(run["target"], run["phase"], origin) if count is None or s.index < count]
+
+
+def sim_runs(run_dir) -> dict[str, Path]:
+    """The run's sim counterparts: ``{variant: dir}``."""
+    return {p.name[4:]: p for p in sorted(Path(run_dir).glob("sim_*")) if (p / "samples.mcap").is_file()}
+
+
+def session_runs(session_file) -> list[Path]:
+    session_file = Path(session_file)
+    return [session_file.parent / name for name in json.loads(session_file.read_text())["runs"]]
+
+
+# -- per run ----------------------------------------------------------------------------------------
+
+
+def summarize(run_dir) -> dict:
+    """Outcome, timing and tracking of a run, in one dict."""
+    run = load(run_dir)
+    m = reach_metrics(run["streams"], run["meta"])
+    obs = run["streams"]["obs"]
+    events = run["streams"].get("event")
+    abort = ""
+    if events is not None and "reason" in events:
+        reasons = events["reason"].dropna()
+        abort = str(reasons.iloc[0]) if len(reasons) else ""
+    out = {
+        "segments_done": m.get("segments_done"),
+        "final_step_mm": round(m.get("final_error_step_mm", np.nan), 2),
+        "final_move_mm": round(m.get("final_error_move_mm", np.nan), 2),
+        "rise_ms": round(m.get("rise_time_ms", np.nan), 0),
+        "late_p99_ms": round(1e3 * float(np.percentile(obs["lateness"], 99)), 2) if "lateness" in obs else None,
+        "state_age_p99_ms": round(1e3 * float(np.percentile(obs["state_age"], 99)), 2) if "state_age" in obs else None,
+    }
+    if abort:
+        out["abort"] = abort
+    return out
+
+
+def _second_order_step(t, wn, zeta, delay, gain):
+    tau = np.clip(t - delay, 0.0, None)
+    if zeta < 1.0 - 1e-6:
+        wd = wn * np.sqrt(1.0 - zeta**2)
+        y = 1.0 - np.exp(-zeta * wn * tau) * (np.cos(wd * tau) + zeta / np.sqrt(1.0 - zeta**2) * np.sin(wd * tau))
+    elif zeta > 1.0 + 1e-6:
+        r = np.sqrt(zeta**2 - 1.0)
+        s1, s2 = -wn * (zeta - r), -wn * (zeta + r)
+        y = 1.0 + (s2 * np.exp(s1 * tau) - s1 * np.exp(s2 * tau)) / (s1 - s2)
+    else:
+        y = 1.0 - np.exp(-wn * tau) * (1.0 + wn * tau)
+    return gain * y
+
+
+def fit_step(t, progress) -> dict:
+    """ωₙ, ζ, delay, gain of a normalized step response (0 → 1 = the whole step)."""
+    from scipy.optimize import least_squares
+
+    def residual(p):
+        return _second_order_step(t, *p) - progress
+
+    fits = []
+    for zeta0 in (0.6, 1.0, 1.5):  # a few starts: the fit is not convex in ζ
+        try:
+            fits.append(least_squares(residual, [25.0, zeta0, 0.005, 1.0], bounds=([3.0, 0.1, 0.0, 0.2], [150.0, 4.0, 0.08, 1.3])))
+        except ValueError:
+            continue
+    if not fits:
+        return {}
+    best = min(fits, key=lambda f: f.cost)
+    wn, zeta, delay, gain = best.x
+    rms = float(np.sqrt(np.mean(best.fun**2)))
+    return {"wn": float(wn), "zeta": float(zeta), "delay_ms": float(delay * 1e3), "gain": float(gain), "fit_rms": rms}
+
+
+def step_fits(run: dict) -> list[dict]:
+    out = []
+    t, tip = run["t"], run["tip"]
+    for seg in segments(run):
+        if seg.kind != "step":
+            continue
+        sl = slice(seg.i0, seg.i1)
+        tip0 = tip[seg.i0, seg.axis]  # where the fingertip is (a stuck arm starts short of the last target)
+        size = float(seg.start[seg.axis] + seg.offset[seg.axis] - tip0)
+        if abs(size) < 1e-4:
+            continue
+        tt = t[sl] - t[seg.i0]
+        keep = tt <= FIT_WINDOW
+        progress = (tip[sl, seg.axis] - tip0) / size
+        fit = fit_step(tt[keep], progress[keep]) if keep.sum() > 8 else {}
+        out.append({"label": seg.label, "size_mm": size * 1e3, **fit})
+    return out
+
+
+def move_lags(run: dict) -> list[dict]:
+    out = []
+    t, tip, target = run["t"], run["tip"], run["target"]
+    dt = float(np.median(np.diff(t)))
+    for seg in segments(run):
+        if seg.kind != "move":
+            continue
+        sl = slice(seg.i0, seg.i1)
+        vt = np.gradient(target[sl, seg.axis], dt)
+        vp = np.gradient(tip[sl, seg.axis], dt)
+        if np.max(np.abs(vt)) < 1e-6:
+            continue
+        n = len(vt)
+        lags = np.arange(0, min(n // 2, int(0.3 / dt)))
+        corr = np.array([np.dot(vt[: n - k], vp[k:]) for k in lags])
+        k = int(np.argmax(corr))
+        if 0 < k < len(corr) - 1:  # parabolic peak: sub-sample lag
+            a, b, c = corr[k - 1], corr[k], corr[k + 1]
+            k = k + 0.5 * (a - c) / (a - 2 * b + c)
+        out.append({"label": seg.label, "lag_ms": float(k * dt * 1e3), "peak_speed_mm_s": float(np.max(np.abs(vt)) * 1e3)})
+    return out
+
+
+def holds(run: dict) -> list[dict]:
+    """Rest values at the end of each segment's hold."""
+    out = []
+    t, tip, target = run["t"], run["tip"], run["target"]
+    for seg in segments(run):
+        sl = slice(seg.i0, seg.i1)
+        tt = t[sl]
+        last = tt >= tt[-1] - HOLD_WINDOW
+        err = (tip[sl] - target[sl])[last].mean(axis=0)
+        row = {"label": seg.label, "err_mm": (err * 1e3).round(2).tolist(), "err_norm_mm": float(np.linalg.norm(err) * 1e3)}
+        if run["q"] is not None and run["qd"] is not None:
+            row["joint_speed_max"] = float(np.abs(run["qd"][sl][last]).max())
+        if "tau_d" in run:
+            w = (run["rs_t"] >= tt[-1] - HOLD_WINDOW) & (run["rs_t"] <= tt[-1])
+            if w.any():
+                row["tau_d"] = run["tau_d"][w].mean(axis=0).round(3).tolist()
+                row["tau"] = run["tau"][w].mean(axis=0).round(3).tolist()
+                row["dq_max"] = float(np.abs(run["dq"][w]).max())
+        out.append(row)
+    return out
+
+
+def rest_torques(run: dict) -> dict:
+    """Per joint, over all holds: the largest |tau_J_d| held at rest (lower bound of the breakaway
+    friction, if the arm is still) and the spread of the held torque between holds."""
+    rows = [h for h in holds(run) if "tau_d" in h]
+    if not rows:
+        return {}
+    tau = np.array([h["tau_d"] for h in rows])
+    return {"tau_d_abs_max": np.abs(tau).max(axis=0).round(3).tolist(), "tau_d_range": (tau.max(axis=0) - tau.min(axis=0)).round(3).tolist()}
+
+
+def hysteresis(run: dict) -> list[dict]:
+    """For `approaches` programmes (4 segments per axis): the same target held from below
+    (end of segment 0) and from beyond (end of segment 2)."""
+    segs = segments(run)
+    t, tip = run["t"], run["tip"]
+    out = []
+    for g in range(0, len(segs) - 3, 4):
+        a, c = segs[g], segs[g + 2]
+        axis = a.axis
+        target = (a.start + a.offset)[axis]
+        if not np.isclose((c.start + c.offset)[axis], target, atol=1e-4):
+            continue
+
+        def rest(seg):
+            sl = slice(seg.i0, seg.i1)
+            last = t[sl] >= t[sl][-1] - HOLD_WINDOW
+            return float(tip[sl, axis][last].mean())
+
+        below, beyond = rest(a), rest(c)
+        sign = np.sign(a.offset[axis])
+        out.append(
+            {
+                "axis": "xyz"[axis],
+                "short_from_below_mm": float(sign * (target - below) * 1e3),
+                "short_from_beyond_mm": float(sign * (beyond - target) * 1e3),
+                "deadband_mm": float(abs(beyond - below) * 1e3),
+            }
+        )
+    return out
+
+
+# -- comparisons --------------------------------------------------------------------------------------
+
+
+METRICS = ("rise_time_ms", "overshoot_pct", "settle_time_ms", "final_error_mm", "tracking_rms_mm", "cross_axis_peak_mm")
+
+
+def segment_table(run_dir) -> list[dict]:
+    run = load(run_dir)
+    return reach_metrics(run["streams"], run["meta"]).get("segments", [])
+
+
+def compare(run_dir, metrics=METRICS) -> str:
+    """Per segment and metric: the robot run, then each sim counterpart."""
+    columns = {"robot": segment_table(run_dir)}
+    for variant, path in sim_runs(run_dir).items():
+        columns[variant] = segment_table(path)
+    names = list(columns)
+    lines = [f"{'segment':16s} {'metric':18s} " + " ".join(f"{n:>10s}" for n in names)]
+    for i, row in enumerate(columns["robot"]):
+        for key in metrics:
+            values = [columns[n][i].get(key, np.nan) if i < len(columns[n]) else np.nan for n in names]
+            if all(not np.isfinite(v) for v in values):
+                continue
+            lines.append(f"{row['label']:16s} {key:18s} " + " ".join(f"{v:10.2f}" for v in values))
+    return "\n".join(lines)
+
+
+def condition_table(run_dirs, metrics=("rise_time_ms", "final_error_mm", "tracking_rms_mm", "cross_axis_peak_mm")) -> str:
+    """Per segment: mean ± std over the repetitions of one condition."""
+    tables = [segment_table(d) for d in run_dirs]
+    n = min(len(tb) for tb in tables) if tables else 0
+    lines = [f"{'segment':16s} " + " ".join(f"{k:>22s}" for k in metrics)]
+    for i in range(n):
+        cells = []
+        for key in metrics:
+            v = np.array([tb[i].get(key, np.nan) for tb in tables], dtype=float)
+            v = v[np.isfinite(v)]
+            cells.append(f"{v.mean():10.2f} ± {v.std():<9.2f}" if len(v) else f"{'-':>22s}")
+        lines.append(f"{tables[0][i]['label']:16s} " + " ".join(cells))
+    return "\n".join(lines)
+
+
+def report(paths) -> None:
+    runs = []
+    for p in paths:
+        runs += session_runs(p) if str(p).endswith(".json") else [Path(p)]
+    by_condition: dict[str, list[Path]] = {}
+    for r in runs:
+        meta = json.loads((r / "metadata.json").read_text())
+        by_condition.setdefault(meta.get("condition", r.name), []).append(r)
+    for condition, dirs in by_condition.items():
+        print(f"\n=== {condition}: {len(dirs)} run(s)")
+        for d in dirs:
+            print(f"  {d.name}: {summarize(d)}")
+        print(condition_table(dirs))
+        run = load(dirs[0])
+        fits = [f for f in step_fits(run) if "wn" in f]
+        if fits:
+            print("step fits (first run):")
+            for f in fits:
+                print(f"  {f['label']:16s} wn {f['wn']:6.1f} rad/s  zeta {f['zeta']:5.2f}  delay {f['delay_ms']:5.1f} ms  reached {f['gain']:5.2f}")
+        lags = move_lags(run)
+        if lags:
+            print("move lags (first run): " + ", ".join(f"{m['label']} {m['lag_ms']:.0f} ms" for m in lags))
+        hyst = hysteresis(run)
+        if hyst:
+            print("hysteresis (first run): " + ", ".join(f"{h['axis']} {h['deadband_mm']:.2f} mm" for h in hyst))
+        rest = rest_torques(run)
+        if rest:
+            print(f"held torque at rest |tau_J_d| max per joint [Nm]: {rest['tau_d_abs_max']}")
+        for d in dirs:
+            if sim_runs(d):
+                print(f"\n{d.name} vs its sim counterparts:\n{compare(d)}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    report(sys.argv[1:])

@@ -157,8 +157,12 @@ def reach_metrics(streams: Mapping[str, Any], metadata: Mapping[str, Any] | None
     t_action = np.asarray(action["ts"], dtype=float)
     t = np.asarray(obs["ts"], dtype=float)[:n] - t_action[0]
     origin = _origin(events, target, tip)
+    # the programme's length when the run records it (ReachTask.describe): the tail after it is not a segment
+    count = len((metadata or {}).get("reach", {}).get("segments", [])) or None
     segs = []
     for span in find_segments(target, phase, origin):
+        if count is not None and span.index >= count:
+            continue
         row = segment_metrics(t, target, tip, span)
         row["t_start"] = float(t[span.i0])
         segs.append(row)
