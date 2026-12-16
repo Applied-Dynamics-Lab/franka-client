@@ -13,6 +13,7 @@ import os
 import time
 from pathlib import Path
 
+from .metrics import all_metrics, fmt, label, scalars
 from .run import Run, find_runs
 
 CACHE_VERSION = 1
@@ -49,7 +50,6 @@ def cache_key(run_dir: Path, sim: Path | None) -> str:
 
 def summarize(run_dir: Path, refresh: bool = False) -> dict:
     """The run's summary (metadata + metrics), from the cache when up to date."""
-    from . import reach
     from .replay import default_sim
 
     run_dir = Path(run_dir)
@@ -65,14 +65,10 @@ def summarize(run_dir: Path, refresh: bool = False) -> dict:
         except (OSError, json.JSONDecodeError):
             pass
     run = Run.load(run_dir)
-    if run.task == "reach":
-        metrics = reach.run_metrics(run)
-        metrics.pop("segments", None)
-    else:
-        metrics = {"task": run.task, "outcome": run.outcome()}
-        spans = [(float(df["ts"].iloc[0]), float(df["ts"].iloc[-1])) for df in run.streams.values() if len(df)]
-        if spans:
-            metrics["duration_s"] = max(b for _, b in spans) - min(a for a, _ in spans)
+    m = all_metrics(run)
+    task_values = {k: v for k, v in scalars(m["task"]).items()}
+    if not task_values:  # a runner's summary.json: its numbers
+        task_values = {k: v for k, v in scalars(m["summary"]).items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
     summary = {
         "key": key,
         "path": str(run_dir),
@@ -81,7 +77,10 @@ def summarize(run_dir: Path, refresh: bool = False) -> dict:
         "notes": metadata.get("notes", ""),
         "kind": "robot" if run.is_robot else ("sim" if run.task != "generic" else ""),
         "default_sim": str(default_sim(run) or ""),
-        **metrics,
+        "task": run.task,
+        "outcome": m["outcome"],
+        **m["generic"],
+        "task_metrics": task_values,
     }
     try:
         cfile.write_text(json.dumps(summary, indent=1, default=_json_default))
@@ -116,15 +115,18 @@ def _num(v, nd=1):
 
 
 COLUMNS = [
-    # (header, key, digits, title)
+    # (header, key, digits, title): generic metrics (metrics.generic_metrics)
     ("duration [s]", "duration_s", 1, "episode duration"),
     ("tip RMS [mm]", "tip_error_rms_mm", 1, "fingertip − target, RMS over the episode"),
-    ("final step [mm]", "final_error_step_mm", 1, "mean error left after the 1 cm steps (last 0.1 s)"),
-    ("final move [mm]", "final_error_move_mm", 1, "mean error left after the 10 cm moves (last 0.1 s)"),
-    ("rise [ms]", "rise_time_ms", 0, "step rise time 10-90 %"),
-    ("F max [N]", "force_max_n", 1, "largest external force norm"),
+    ("F max [N]", "force_max_n", 1, "largest external force norm on the hand"),
     ("late max [ms]", "lateness_max_ms", 1, "largest loop lateness"),
 ]
+TASK_CELL_MAX = 6  # task metrics shown in the index cell
+
+
+def task_cell(values: dict) -> str:
+    items = [(k, v) for k, v in values.items() if k not in ("start",)][:TASK_CELL_MAX]
+    return "<br>".join(f"{html.escape(label(k))}: <b>{html.escape(fmt(v))}</b>" for k, v in items)
 
 
 def render_index(rows: list[dict], roots, viewer_url, rrd_url) -> str:
@@ -155,6 +157,7 @@ def render_index(rows: list[dict], roots, viewer_url, rrd_url) -> str:
             f'<div class="sub">{html.escape(group)}</div></td>'
             f"<td>{html.escape(s.get('task', ''))}</td><td>{kind}</td>"
             f'<td class="{cls}">{html.escape(outcome)}</td>{cells}'
+            f'<td class="task">{task_cell(s.get("task_metrics") or {})}</td>'
             f'<td class="notes">{html.escape(s.get("notes", ""))}</td>'
             f'<td class="links"><a href="{html.escape(viewer_url(s))}" target="_blank">replay</a> · '
             f'<a href="{html.escape(rrd_url(s))}" download>.rrd</a> · '
@@ -179,6 +182,7 @@ PAGE = """<!doctype html>
  td.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
  td.ok {{ color: #1a7f37; }} td.bad {{ color: #c0392b; font-weight: 600; }}
  td.notes {{ color: #555; max-width: 22rem; }}
+ td.task {{ font-size: 12px; color: #444; white-space: nowrap; }}
  .sub {{ color: #888; font-size: 12px; }}
  .links {{ white-space: nowrap; }} .copy {{ color: #0a58ca; cursor: pointer; text-decoration: underline dotted; }}
  tr:hover td {{ background: #fafcff; }}
@@ -187,7 +191,7 @@ PAGE = """<!doctype html>
 <div class="meta">{n} runs under {roots} · {now} · <a href="/?refresh=1">rescan</a> ·
  click a name to replay it (first open converts the run: a few seconds)</div>
 <input id="q" placeholder="filter: name, folder, task, notes" autofocus>
-<table id="t"><thead><tr><th>date</th><th>run</th><th>task</th><th>kind</th><th>outcome</th>{head}<th>notes</th><th></th></tr></thead>
+<table id="t"><thead><tr><th>date</th><th>run</th><th>task</th><th>kind</th><th>outcome</th>{head}<th title="the task's own metrics (fr3_gym TASK_METRICS, or the run's summary.json)">task metrics</th><th>notes</th><th></th></tr></thead>
 <tbody>
 {rows}
 </tbody></table>

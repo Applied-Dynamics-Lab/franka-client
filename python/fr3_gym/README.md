@@ -101,6 +101,14 @@ and shapes at every step) and stream `obs` (`fingertip`, `joint_q`, `joint_qd`,
 `command_success_rate`, block values). Stream `event`: `reset`, `tare`, `abort`, and the
 `end_episode` labels.
 
+### Task metrics (`fr3_gym.tasks.TASK_METRICS`)
+
+`TASK_METRICS[task](streams, metadata) -> dict`: a task's metrics from its logged streams (the frames of
+`experiment_logger.load_streams`), for the run's `metadata["task"]`. Flat scalars, plus tables (lists of dicts);
+rows with `t_start` [s from the first action] and `label` mark the replay's timeline; optional `start` (the
+fingertip where the episode started). Plain numpy: the viewer (`python/fr3_viz`) calls it, the env never does.
+`reach`: per-segment rise time, overshoot, settle, final error (`tasks/reach_metrics.py`).
+
 ### Checks before the first episode (`fr3_gym.checks`)
 
 - `check_ft(env)`: press the fingertip down by hand; base z force must be negative.

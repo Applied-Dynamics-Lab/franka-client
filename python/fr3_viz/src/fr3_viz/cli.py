@@ -60,7 +60,7 @@ def main(argv=None) -> int:
         from .replay import convert
 
         out, metrics = convert(args.run, getattr(args, "out", None), sim=_sim_arg(args))
-        print(f"[fr3_viz] {out}  ({metrics.get('task')}, {metrics.get('outcome') or 'no outcome'})")
+        print(f"[fr3_viz] {out}  ({metrics.get('outcome') or 'no outcome'})")
         if args.cmd == "view":
             exe = shutil.which("rerun") or str(Path(sys.executable).parent / "rerun")
             subprocess.Popen([exe, str(out)])
@@ -71,16 +71,19 @@ def main(argv=None) -> int:
         serve(args.roots or DEFAULT_ROOTS, host=args.host, port=args.port, viewer_port=args.viewer_port, sim=_sim_arg(args), open_browser=args.open)
         return 0
     if args.cmd == "list":
-        from .index import COLUMNS, summaries
+        from .index import COLUMNS, TASK_CELL_MAX, summaries
+        from .metrics import fmt, label
 
         rows = summaries(args.roots or DEFAULT_ROOTS, refresh=args.refresh)
-        heads = ["date", "run", "task", "outcome"] + [h for h, *_ in COLUMNS]
+        heads = ["date", "run", "task", "outcome"] + [h for h, *_ in COLUMNS] + ["task metrics"]
         print(" | ".join(heads))
         for s in rows:
             vals = [s.get("created_at", "")[:16].replace("T", " "), s.get("name", ""), s.get("task", ""), str(s.get("outcome", ""))]
             for _, k, nd, _ in COLUMNS:
                 v = s.get(k)
                 vals.append(f"{v:.{nd}f}" if isinstance(v, (int, float)) and v == v else "")
+            task = [(k, v) for k, v in (s.get("task_metrics") or {}).items() if k != "start"][:TASK_CELL_MAX]
+            vals.append(", ".join(f"{label(k)} {fmt(v)}" for k, v in task))
             print(" | ".join(vals))
         return 0
     return 1

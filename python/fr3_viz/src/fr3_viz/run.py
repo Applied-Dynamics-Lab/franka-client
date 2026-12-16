@@ -1,10 +1,11 @@
 """A run directory (``experiment_logger``: ``samples.mcap`` + ``metadata.json``) loaded for viewing.
 
 Robot runs (``Robot.record``, ``fr3_gym``) and contact_lab's sim runs share the stream layout the
-viewer uses: ``action`` (``target_*``, ``phase``), ``obs`` (``fingertip_*``, ``joint_q_*``, ...),
-``event`` (``label``). Robot runs add ``robot_state`` (``FrankaRobotState`` at the recording rate),
-``ee_wrench``, ``joint_states``, ... Times are the recording's ``ts`` [s]; the viewer's time 0 is
-the first ``action`` sample (the episode start), so a robot run and its sim line up.
+viewer keys on (see ``layout.py``): ``action`` (``target_*``, ``force_*``, ...), ``obs``
+(``fingertip_*``, ``joint_q_*``, ``block_*``, ...), ``event`` (``label``). Robot runs add
+``robot_state`` (``FrankaRobotState`` at the recording rate), ``camera`` (detections), ... Times are
+the recording's ``ts`` [s]; the viewer's time 0 is the first ``action`` sample (the episode start),
+so a robot run and its sim line up.
 """
 
 from __future__ import annotations
@@ -99,14 +100,17 @@ class Run:
 
     @property
     def task(self) -> str:
-        """``reach``, ``pivot`` or ``generic``."""
+        """The run's ``metadata["task"]``; for runs that don't record it: ``pivot`` (adl-python's
+        ``run_fr3.py``), ``reach`` (contact_lab's ``reach_test.py``), else ``generic``."""
         meta = self.metadata
-        if meta.get("task") == "reach" or "reach_config" in meta:
+        if meta.get("task"):
+            return str(meta["task"])
+        if "reach_config" in meta:
             return "reach"
-        if meta.get("runner") == "run_fr3.py" or meta.get("task") == "pivot":
+        if meta.get("runner") == "run_fr3.py":
             return "pivot"
         cfg = meta.get("config", {})
-        if isinstance(cfg, dict) and {"step_size", "move_size"} <= set(cfg):  # contact_lab's reach_test.py
+        if isinstance(cfg, dict) and {"step_size", "move_size"} <= set(cfg):
             return "reach"
         return "generic"
 
@@ -139,8 +143,28 @@ class Run:
             out.append((float(row["ts"]) - self.t0, label, details))
         return out
 
+    def start(self) -> np.ndarray | None:
+        """The fingertip where the episode started: at the ``reset`` event, else the first sample."""
+        ev = self.stream("event")
+        p = columns(ev, "fingertip", 3)
+        if p is not None and "label" in ev.columns:
+            for label, row in zip(ev["label"], p):
+                if label == "reset" and np.all(np.isfinite(row)):
+                    return row
+        tip = columns(self.stream("obs"), "fingertip", 3)
+        return tip[0] if tip is not None and len(tip) else None
+
     def outcome(self) -> str:
-        """How the episode ended: the last event that is not ``reset`` (``truncated``, ``abort: ...``)."""
+        """How the episode ended: the runner's ``summary.json`` ``result`` if any, else the last event
+        that is not ``reset`` (``truncated``, ``abort: ...``)."""
+        summary = self.path / "summary.json"
+        if summary.is_file():
+            try:
+                result = json.loads(summary.read_text()).get("result")
+                if result:
+                    return str(result)
+            except (OSError, json.JSONDecodeError, AttributeError):
+                pass
         for _, label, details in reversed(self.events()):
             if label == "abort":
                 return f"abort: {details.replace('reason=', '').split(', t=')[0]}"

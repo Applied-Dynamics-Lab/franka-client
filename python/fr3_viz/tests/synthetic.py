@@ -59,3 +59,46 @@ def write_reach_run(
         logger.log_sample("event", {"label": "truncated", "t": total}, timestamp_s=t0 + total)
     logger.stop()
     return str(logger.run_dir)
+
+
+def write_pivot_run(out_dir, name: str, *, steps: int = 300, size=(0.08, 0.1, 0.03)) -> str:
+    """A run as adl-python's ``run_fr3.py`` writes it (``TargetTask``): target and force actions,
+    the block in ``obs`` (tilting to 90 deg), camera detections, ``summary.json``."""
+    import json
+
+    from scipy.spatial.transform import Rotation
+
+    meta = {"runner": "run_fr3.py", "block_size_dwh": list(size), "robot": {"q0": Q0.tolist()}, "notes": "synthetic pivot"}
+    logger = ExperimentLogger(LoggingConfig.to_file(str(out_dir), run_name=name), metadata=meta)
+    logger.start()
+    block0 = np.array([0.5, 0.0, 0.015])
+    logger.log_sample("event", {"label": "reset", "fingertip": START}, timestamp_s=0.0)
+    for k in range(steps):
+        t = 0.01 * (k + 1)
+        tilt = min(np.pi / 2, t)
+        R = Rotation.from_rotvec([-tilt, 0.0, 0.0])
+        target = START + np.array([0.0, 0.05 * t, -0.01 * t])
+        force = np.array([0.0, 2.0, -3.0])
+        logger.log_sample("action", {"target": target, "force": force, "policy_action": np.full(6, 0.1)}, timestamp_s=t)
+        obs = {
+            "fingertip": target + 0.001,
+            "joint_q": Q0,
+            "flange_wrench": np.r_[force, 0.0, 0.0, 0.0],
+            "force_norm": np.linalg.norm(force),
+            "lateness": 0.0,
+            "state_age": 0.001,
+            "command_success_rate": 1.0,
+            "block_pos": block0,
+            "block_quat": R.as_quat(),
+            "tilt": tilt,
+            "slip": 0.0,
+            "block_visible": 1.0,
+            "block_age": 0.03,
+        }
+        logger.log_sample("obs", obs, timestamp_s=t + 0.001)
+        if k % 3 == 0:
+            logger.log_sample("camera", {"stamp": t, "latency": 0.03, "detect_time": 0.004, "seq": k, "block_pos": block0 + 0.0005, "tilt": tilt}, timestamp_s=t)
+    logger.log_sample("event", {"label": "success", "t": 0.01 * steps}, timestamp_s=0.01 * steps + 0.01)
+    logger.stop()
+    (logger.run_dir / "summary.json").write_text(json.dumps({"result": "success", "max_tilt_deg": 90.0, "steps": steps}))
+    return str(logger.run_dir)

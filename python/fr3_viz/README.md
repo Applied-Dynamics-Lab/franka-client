@@ -23,42 +23,47 @@ In the viewer:
 - Drag on a plot to zoom, double-click to reset, and click in a plot to move the time cursor; the 3D view follows.
 - Layout tweaks last until the page is closed.
 
-## Layouts
+## One layout, from what the run logged
 
-**reach** (`fr3_gym` `ReachTask`, contact_lab `reach_test.py`):
-- **3D**: the robot (link meshes posed by FK of the measured joints), the target (red), the fingertip (green) with
-  its path, and the sim fingertip (blue) when a sim run is overlaid.
-- **Position**: target / robot / sim per axis [mm], relative to the start.
-- **Tracking error**: fingertip − target per axis and its norm.
-- **Force & timing**: flange wrench, loop timing, libfranka's command success rate, segment.
-- **Joints**: q, dq, commanded and measured torque (`robot_state`), over the episode.
-- **Summary** table (this run vs sim) and the per-segment metrics; **Events** (segments, reset, abort...).
+There is no per-task viewer code. The layout is built from the stream and column names (fr3_gym's `FR3Env` and
+contact_lab's names), so any task's runs get the parts they logged:
 
-Robot reach runs are overlaid with contact_lab's sim run `$NONPREHENSILE_DATA/reach/sim` (default
-`~/data/nonprehensile/reach/sim`) when it exists. Use `--sim PATH` for another run, `--no-sim` for none. The sim
-programme is drawn from the robot's start, and both are aligned on the first action (time 0).
-
-**Metrics** (`fr3_viz.reach`; error = fingertip − target at the same step), per segment:
-
-| metric | meaning |
+| logged | shown |
 |---|---|
-| rise [ms] | steps: 10 → 90 % of the distance actually moved along the step |
-| overshoot [%] | beyond the segment's end target, % of the segment |
-| settle [ms] | until within 2 mm of the end target (– never) |
-| final [mm] | error over the segment's last 0.1 s: what friction leaves |
-| RMS, max [mm] | error norm over the segment |
-| cross [mm] | largest error perpendicular to the segment's axis |
+| joints: `robot_state` (`measured_joint_state.*`), else `obs.joint_q` / `joint_states` | the robot in 3D (URDF meshes, FK), **Joints** tab (q, dq, commanded and measured torque, over the episode) |
+| `action.target`, `obs.fingertip` | target (red) and fingertip (green) in 3D, **Position** (from the start) and **Tracking error** tabs |
+| `action.force`; `obs.force_norm`, `obs.flange_wrench` | commanded force arrow at the fingertip, **Force** tab |
+| `obs.block_pos` / `block_quat`, `tilt`, `slip`, `block_*`; `camera` stream | the block in 3D (size from `block_size_dwh` in the metadata or `meta.json`), **Block** tab |
+| `obs.lateness`, `state_age`, `command_success_rate` | **Timing** tab |
+| `ee_pose` / `target_pose` | paths in 3D |
+| any other column that changes | a tab per stream (`action (other)`, `obs (other)`, `haptic`, ...) |
 
-The run's summary averages the segments. A segment ended by an abort is marked `(cut)` and left out. Loop
-lateness, state age, force and the step period come from the `obs` stream.
+Left: the 3D view, **Summary** (metrics, this run vs sim) and **Events** (the run's events and the task's segments).
 
-**Other runs** (`generic`): the robot when joints were logged (`obs.joint_q`, `robot_state`, `joint_states`),
-`ee_pose` / `target_pose` paths, a plot tab per stream (columns that change), events and metadata.
+**Sim overlay.** Robot reach runs are overlaid with contact_lab's sim run `$NONPREHENSILE_DATA/reach/sim` (default
+`~/data/nonprehensile/reach/sim`) when it exists. Use `--sim PATH` for another run, `--no-sim` for none. The sim is
+drawn from the robot's start (the task's `start` metric, else the fingertip at `reset`), and both are aligned on
+the first action (time 0). Its fingertip, tracking error, tilt and metrics are shown next to the run's.
 
-A **pivot** layout (camera images, block pose, tilt) is to come with the pivot runs (`run_fr3.py`). For a new task,
-add a module like `reach.py` (log + metrics + blueprint), and dispatch on `Run.task` in `replay.py` / `index.py`.
+## Metrics
+
+`fr3_viz.metrics`, three kinds, all shown in the Summary panel and (scalars) on the index page:
+
+- **generic**, from the stream conventions: steps, duration, period, fingertip − target error (RMS, max), force
+  max, loop lateness, state age, command success, tilt max, block visible fraction.
+- **task**, defined next to the task in fr3_gym: `fr3_gym.tasks.TASK_METRICS[task](streams, metadata)`, the task
+  being `metadata["task"]` (or recognized: contact_lab's reach, `run_fr3.py`'s pivot). Scalars, plus tables
+  (lists of dicts); table rows with `t_start` and `label` also go to Events. Reach: per-segment rise time,
+  overshoot, settle, final error, RMS, cross-axis error (`fr3_gym/tasks/reach_metrics.py`).
+- **summary**: a `summary.json` the runner wrote in the run directory (adl-python's `run_fr3.py`), as it is; its
+  `result` is the run's outcome.
+
+**A new task** needs nothing here. Log with the conventions above; for task metrics, add a function to
+`TASK_METRICS` next to the task (plain numpy, no viewer dependency), or write a `summary.json`.
 
 ## Tests
 
-`pixi run -e humble test-viz`: synthetic runs (`tests/synthetic.py`: the reach programme followed by a first-order
-lag, optionally with stiction or an abort) → metrics, `.rrd`, summaries and their cache, the server.
+`pixi run -e humble test-viz`: synthetic runs (`tests/synthetic.py`: reach runs with a first-order lag, stiction or
+an abort; a pivot-style run with block, force, camera and `summary.json`; a run of unknown streams) → metrics,
+layout tabs, `.rrd`, summaries and their cache, the server. The reach metrics are tested in fr3_gym
+(`tests/test_reach_metrics.py`).
