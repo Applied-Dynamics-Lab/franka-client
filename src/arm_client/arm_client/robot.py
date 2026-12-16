@@ -155,8 +155,6 @@ class Robot:
         self.joint_controller_parameters_client = ParametersClient(
             self.node, target_node=self.config.joint_trajectory_controller_name
         )
-        self.osc_pd_controller_parameters_client = ParametersClient(self.node, target_node="osc_pd_controller")
-
         self.osc_controller_parameters_client = ParametersClient(self.node, target_node="osc_controller")
 
         self.joint_space_controller_parameters_client = ParametersClient(

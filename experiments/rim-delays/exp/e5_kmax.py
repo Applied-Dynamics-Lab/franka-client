@@ -40,7 +40,7 @@ felt (slope against depth, its offset and R², [exp_metrics.wall][]). M1's robot
 (K_r := K), and the OSC oscillated at 3000 N/m (EXP_PLAN K_r): its ladder stops at 2000, a limit of P-P
 itself (the wall cannot be stiffer than the robot's controller).
 
-    pixi run -e humble python experiments/rim-delays/exp/e5_kmax.py [--only-method ...] [--only-rtt ...]
+    pixi run -e haptic python experiments/rim-delays/exp/e5_kmax.py [--only-method ...] [--only-rtt ...]
 """
 
 from __future__ import annotations

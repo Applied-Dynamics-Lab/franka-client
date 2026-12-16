@@ -16,13 +16,13 @@ for M1, ``--max-ripple``.
 
 The pilot: proxy-rim, model at 1 kHz, a fast scripted motion (E2's circle, in the air):
 
-    pixi run -e humble fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --method proxy-rim \
+    pixi run -e haptic fr3_teleop --conf python/fr3_haptic/configs/teleop.yaml --method proxy-rim \
         --interface-axis xyz --contact-surface 0.083 --home --start-position 0.4 0 0.2 \
         --device scripted --script circle --script-surface-z 0.17 --script-depth 0.01 \
         --script-radius 0.1 --script-period-s 1.5 --script-laps 4 --model-update-hz 1000 \
         --feedback-delay-ms 0 --command-delay-ms 0 --seconds 25 \
         --save --output-dir ~/data/franka/rim-delays/robot/pilots --run-name fm_circle
-    pixi run -e humble python experiments/rim-delays/tools/pilot_fm.py ~/data/franka/rim-delays/robot/pilots/fm_circle
+    pixi run -e haptic python experiments/rim-delays/tools/pilot_fm.py ~/data/franka/rim-delays/robot/pilots/fm_circle
 """
 
 from __future__ import annotations

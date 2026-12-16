@@ -13,7 +13,7 @@ first design (x 0.35 → 0.70 m at z = 0.25 m, 1 cm at 1.5 Hz along the line) sa
 the proxy swung 1.7× the leader, the robot followed half of it, and Λ along x hardly changed
 (12.7 → 9.5 → 10.9 kg).
 
-    pixi run -e humble python experiments/rim-delays/exp/e4_reach.py [--sim] [--only-method ...] [--only-rtt ...]
+    pixi run -e haptic python experiments/rim-delays/exp/e4_reach.py [--sim] [--only-method ...] [--only-rtt ...]
 """
 
 from __future__ import annotations

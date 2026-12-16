@@ -7,9 +7,9 @@ e_F and the energy balance (`metrics.py`), and Λ₀ at the start joints; then a
 Saves the report and the run's figures (`run_plots.py`) next to its data, to compare runs:
 ``<run dir>/analysis/check.md`` (the report, the figures embedded) and ``<run dir>/analysis/*.png``.
 
-    pixi run -e humble python experiments/rim-delays/analysis/check_run.py <run dir> [<run dir> ...]
-    pixi run -e humble python experiments/rim-delays/analysis/check_run.py <run dir> --show-plot   # also open the figures
-    pixi run -e humble python experiments/rim-delays/analysis/check_run.py <run dir> --no-lambda   # skip the Pinocchio model
+    pixi run -e haptic python experiments/rim-delays/analysis/check_run.py <run dir> [<run dir> ...]
+    pixi run -e haptic python experiments/rim-delays/analysis/check_run.py <run dir> --show-plot   # also open the figures
+    pixi run -e haptic python experiments/rim-delays/analysis/check_run.py <run dir> --no-lambda   # skip the Pinocchio model
 """
 
 from __future__ import annotations

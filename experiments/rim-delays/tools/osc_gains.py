@@ -16,9 +16,9 @@ recommends the smallest fixed D_r (``--d`` scaled uniformly) whose least-damped 
 has ζ ≥ ``--zeta``, shows how overdamped the light modes then are, and checks the K_r δ rule
 (an error δ in the table position is an unrendered force K_r δ).
 
-    pixi run -e humble python experiments/rim-delays/tools/osc_gains.py --k 1500 1500 3500
-    pixi run -e humble python experiments/rim-delays/tools/osc_gains.py --k 1500 1500 3500 --k 3000 3000 3000   # compare
-    pixi run -e humble python experiments/rim-delays/tools/osc_gains.py --k 3000 3000 5000 --d 150 150 300 --plot osc_gains
+    pixi run -e haptic python experiments/rim-delays/tools/osc_gains.py --k 1500 1500 3500
+    pixi run -e haptic python experiments/rim-delays/tools/osc_gains.py --k 1500 1500 3500 --k 3000 3000 3000   # compare
+    pixi run -e haptic python experiments/rim-delays/tools/osc_gains.py --k 3000 3000 5000 --d 150 150 300 --plot osc_gains
 """
 
 from __future__ import annotations

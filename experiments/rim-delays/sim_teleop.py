@@ -5,7 +5,7 @@ Use it to rehearse a condition before the robot, to test the runner and the anal
 simulated counterpart of every hardware result. ``--device scripted`` (default here) needs no
 hardware at all; ``--device inverse3`` puts your hand on a simulated arm.
 
-    pixi run -e humble python experiments/rim-delays/sim_teleop.py --method proxy-rim \
+    pixi run -e haptic python experiments/rim-delays/sim_teleop.py --method proxy-rim \
         --interface-axis xyz --contact-surface 0.1 --script press --feedback-delay-ms 425 \
         --command-delay-ms 425 --seconds 30 --save --run-name try_rim_850
 """

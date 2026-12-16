@@ -4,9 +4,9 @@ Free motion, then contact. Reports the felt stiffness, how far the commanded pro
 table (should be 0: the proxy stops at the wall), the free-motion force, the buzz at the wall, and
 whether the robot presses the table with the force the operator feels.
 
-    pixi run -e humble python experiments/rim-delays/pretests/t3_proxy.py --contact-surface 0.105
-    pixi run -e humble python experiments/rim-delays/pretests/t3_proxy.py --sim --proxy-mass 2.0
-    pixi run -e humble python experiments/rim-delays/pretests/t3_proxy.py --method proxy-god-object --contact-surface 0.105
+    pixi run -e haptic python experiments/rim-delays/pretests/t3_proxy.py --contact-surface 0.105
+    pixi run -e haptic python experiments/rim-delays/pretests/t3_proxy.py --sim --proxy-mass 2.0
+    pixi run -e haptic python experiments/rim-delays/pretests/t3_proxy.py --method proxy-god-object --contact-surface 0.105
 """
 
 from __future__ import annotations

@@ -7,7 +7,7 @@ fixed leader depth, and a retract; ``REPEATS`` approaches per run. Two sweeps: t
 
 Check the FR3's collision reflex thresholds before the fast approaches.
 
-    pixi run -e humble python experiments/rim-delays/exp/e3_approach.py [--sim] [--only-method ...] [--only-rtt ...]
+    pixi run -e haptic python experiments/rim-delays/exp/e3_approach.py [--sim] [--only-method ...] [--only-rtt ...]
 """
 
 from __future__ import annotations

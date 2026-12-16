@@ -10,7 +10,7 @@ robot = Robot(namespace="fr3")
 robot.wait_until_ready(timeout=2.0)
 
 # --- To Switch Controllers ---
-# controller_name = "gravity_compensation"  # osc_pd_controller, gravity_compensation, ....
+# controller_name = "gravity_compensation"  # osc_controller, gravity_compensation, ....
 # robot.controller_switcher_client.switch_controller(controller_name)
 
 

@@ -24,7 +24,7 @@ the impacts show), each clip with its own hold; saved as their own experiment (`
 untouched; a take already done is skipped, ``--rerun`` for another). Render
 the leader / proxy / robot positions next to or over the clip with ``tools/contact_video.py``.
 
-    pixi run -e humble python experiments/rim-delays/exp/e6_taps.py [--only-method ...] [--only-rtt ...]
+    pixi run -e haptic python experiments/rim-delays/exp/e6_taps.py [--only-method ...] [--only-rtt ...]
 
 To let someone try it, nothing saved: ``--no-save`` (e.g. ``--no-save --only-rtt 2600``).
 """

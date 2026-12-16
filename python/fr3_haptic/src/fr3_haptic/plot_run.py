@@ -14,9 +14,9 @@ stack of subplots on one shared time axis (run time [s], haptic t = 0):
 Colors follow the entity across figures: handle / leader / rendered = blue, robot / measured =
 orange, estimate / external = aqua (validated categorical slots 1-3 of the dataviz palette).
 
-    pixi run -e humble fr3_plot                      # latest run in the default output dir
-    pixi run -e humble fr3_plot <run_dir> --figs tracking,torques --t0 2 --t1 8
-    pixi run -e humble fr3_plot <run_dir> --save     # PNGs in <run_dir>/plots, no window
+    pixi run -e haptic fr3_plot                      # latest run in the default output dir
+    pixi run -e haptic fr3_plot <run_dir> --figs tracking,torques --t0 2 --t1 8
+    pixi run -e haptic fr3_plot <run_dir> --save     # PNGs in <run_dir>/plots, no window
 """
 
 from __future__ import annotations
