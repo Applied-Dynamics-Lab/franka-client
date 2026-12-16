@@ -7,7 +7,7 @@ stages:
     decimate: 2.0                  # 1.0: detects ~2x farther, 3x slower (12 ms)
     threads: 4
   - type: marker_poses             # markers → marker_poses (T_cam_marker)
-    marker_size: 0.040             # [m] black square edge; nominal of block_tags_A4.pdf, measure the print
+    marker_size: 0.040             # [m] black square edge; nominal of targets/block_tags_*.pdf, measure the print
     sizes: {}                      # {id: size [m]}
   - type: block                    # marker_poses → block (T_base_block, tilt)
     branch: block                  # built once fr3 calibrate extrinsics has saved T_base_cam
@@ -15,7 +15,7 @@ stages:
     tags: {20: "+x", 21: "-x"}     # tag id → block face; centred on the face, upright while the block lies
   - type: charuco                  # → board (corners, ids, T_cam_board)
     branch: calibration
-    squares: [7, 5]                # columns, rows: charuco_7x5_A4.pdf
+    squares: [7, 5]                # columns, rows: targets/charuco_7x5_*.pdf
     square_size: 0.035             # [m] nominal; check the 100 mm bar on the print, scale both if it differs
     marker_size: 0.0245            # [m]
     dictionary: DICT_5X5_100       # not 36h11: board ids must not collide with the tracking tags
