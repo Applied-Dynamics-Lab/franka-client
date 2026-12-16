@@ -170,3 +170,11 @@ def test_robot_record_defaults(node, tmp_path):
 
     with_state = robot.record(robot_state=True, save=False)
     assert with_state.topics[-1].stream == "robot_state"
+
+
+def test_runs_go_to_the_data_folder_by_default(node, tmp_path, monkeypatch):
+    monkeypatch.setenv("FRANKA_DATA_DIR", str(tmp_path))
+    with Recording(node, TOPICS[:1], name="trial") as run:
+        pass
+    assert run.run_dir == tmp_path / "runs" / "trial"
+    assert (run.run_dir / "metadata.json").is_file()

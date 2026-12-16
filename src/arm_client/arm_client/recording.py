@@ -3,7 +3,7 @@
     with robot.record("pick_and_place", notes="first try, no payload") as run:
         robot.move_to(position=[0.4, 0.0, 0.3])
         run.log("event", {"phase": 1})        # your own values, same clock
-    print(run.run_dir)                        # data/runs/pick_and_place/
+    print(run.run_dir)                        # $FRANKA_DATA_DIR/runs/pick_and_place/
 
     data = load_streams(run.run_dir)          # experiment_logger: one DataFrame per stream
 
@@ -30,6 +30,8 @@ import numpy as np
 from experiment_logger import ExperimentLogger, LoggingConfig
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.serialization import deserialize_message
+
+from .paths import data_dir
 
 __all__ = ["Recording", "RecordedTopic", "flatten_message"]
 
@@ -95,7 +97,8 @@ class Recording:
         topics: what to record.
         name: run directory name; default ``run_<date>_<time>``. An existing run is never
             overwritten: ``name_2``, ``name_3``, ... are used instead.
-        output_dir: where run directories are written.
+        output_dir: where run directories are written; default ``$FRANKA_DATA_DIR/runs``
+            (`arm_client.paths`; unset: ``data/runs`` in the current folder).
         rate_hz: keep at most this many messages per second per topic; None keeps all.
         notes: free text stored with the run.
         metadata: more values for ``metadata.json`` (parameters of the experiment, ...).
@@ -108,7 +111,7 @@ class Recording:
         node,
         topics: Sequence[RecordedTopic],
         name: str | None = None,
-        output_dir: str | Path = "data/runs",
+        output_dir: str | Path | None = None,
         rate_hz: float | None = 100.0,
         notes: str = "",
         metadata: dict[str, Any] | None = None,
@@ -117,8 +120,9 @@ class Recording:
     ) -> None:
         if rate_hz is not None and rate_hz <= 0:
             raise ValueError(f"rate_hz must be > 0 (or None to keep every message), got {rate_hz}")
+        output_dir = Path(output_dir) if output_dir is not None else data_dir("runs")
         if save and name is not None:
-            name = free_run_name(Path(output_dir), name)
+            name = free_run_name(output_dir, name)
         streams = [t.stream for t in topics]
         if len(set(streams)) != len(streams):
             raise ValueError(f"Each topic needs its own stream name, got {streams}")

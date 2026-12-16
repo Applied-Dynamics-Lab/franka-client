@@ -100,8 +100,9 @@ from experiment_logger import load_streams
 data = load_streams(run.run_dir)         # one pandas DataFrame per stream
 ```
 
-A run is written to `data/runs/<name>/`: `samples.mcap` (opens in [Foxglove](https://foxglove.dev))
-and `metadata.json` (your notes and metadata, the active controller, the start joints, the git
+A run is written to `$FRANKA_DATA_DIR/runs/<name>/` (your data folder; unset: `data/runs/` in the
+current folder; `output_dir=` to choose): `samples.mcap` (replay it with the
+[run viewer](../packages/fr3-viz.md), or open it in [Foxglove](https://foxglove.dev)) and `metadata.json` (your notes and metadata, the active controller, the start joints, the git
 commit). Recorded streams: `joint_states`, `ee_pose`, `ee_wrench`, `target_pose`, plus
 `robot_state` with `robot_state=True`. Each stream keeps its own sample times (`ts`, seconds
 since the start; `t_s`, the message's ROS stamp): they do not line up between streams. An

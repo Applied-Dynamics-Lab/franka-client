@@ -43,6 +43,7 @@ from dataclasses import asdict
 import numpy as np
 import rclpy
 from arm_client.control.parameters_client import ParametersClient
+from arm_client.paths import data_dir
 from arm_client.robot import Robot
 from experiment_logger import ExperimentLogger, LoggingConfig
 from haptic_teleop import (
@@ -374,7 +375,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--guide-tap-dwell-s", type=float, default=0.3, help="guide: time at depth of a tap [s]")
     g.add_argument("--print-every-s", type=float, default=1.0, help="haptic status line period [s]; 0 disables")
     g.add_argument("--save", action="store_true", help="write an MCAP run")
-    g.add_argument("--output-dir", default="data/fr3_haptic", help="where --save writes runs")
+    g.add_argument(
+        "--output-dir", default=None, help="where --save writes runs (default: $FRANKA_DATA_DIR/fr3_haptic, unset: data/fr3_haptic)"
+    )
     g.add_argument("--notes", default="", help="free text stored with the run")
     g.add_argument("--run-name", default=None, help="--save: run directory name; default run_<date>_<time>")
     g.add_argument(
@@ -1052,7 +1055,9 @@ def _run(args: argparse.Namespace, undo: _SetupUndo) -> None:
     }
     logger_config = (
         LoggingConfig.to_file(
-            args.output_dir, run_name=args.run_name, notes=args.notes or f"fr3 {args.method} kv={args.kv} dv={args.dv}"
+            str(args.output_dir or data_dir("fr3_haptic")),
+            run_name=args.run_name,
+            notes=args.notes or f"fr3 {args.method} kv={args.kv} dv={args.dv}",
         )
         if args.save
         else LoggingConfig.in_memory()

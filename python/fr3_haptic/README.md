@@ -98,7 +98,7 @@ freezes the robot when plant samples are older than `--plant-max-age-ms`.
 ## Data
 
 `--save` writes `samples.mcap` and `metadata.json` to `<output-dir>/<run-name>/`
-(`data/fr3_haptic/run_<date>_<time>` by default). The metadata holds every argument, the
+(`$FRANKA_DATA_DIR/fr3_haptic/run_<date>_<time>` by default; unset: `data/fr3_haptic/`). The metadata holds every argument, the
 controller's parameters read back after setup, the delays, and why the run stopped.
 
 ```bash

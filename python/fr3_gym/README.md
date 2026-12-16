@@ -3,7 +3,8 @@
 The real Franka FR3 as a gymnasium environment, for running sim-trained policies. `FR3Env`
 owns the robot side: the fixed-rate loop, the arm's state from one `FrankaRobotState` per
 tick, the camera's block, safety checks, logging. A `Task` maps the action to a fingertip
-target and the state to an observation. Plan and context: [SIM2REAL_PLAN.md](../../SIM2REAL_PLAN.md).
+target and the state to an observation. Plan and context: [SIM2REAL_PLAN.md](../../SIM2REAL_PLAN.md);
+user guide: [docs/packages/fr3-gym.md](../../docs/packages/fr3-gym.md).
 
 Policies whose code lives elsewhere (the pivot policy: adl-python
 `projects/nonprehensile/deploy/`, with `pivot_core`) use **`TargetTask`**, a passthrough. This

@@ -5,8 +5,8 @@
     ... --camera     # also log the block from the camera (obs stream + every frame on `camera`)
 
 Steps of 1 cm then smooth 10 cm moves along x, y, z from Q_READY, targets at 100 Hz, fingertip
-orientation held. One run per repetition in data/ (never overwritten); compare each with the
-simulation in adl-python (isaaclab env):
+orientation held. One run per repetition in $FRANKA_DATA_DIR/pivot_sim2real/ (never overwritten);
+compare each with the simulation in adl-python (isaaclab env):
 
     python projects/nonprehensile/scripts/reach_test.py --compare sim <run dir>
 
@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 
 from analyze import summarize
+from arm_client.paths import data_dir
 from arm_client.robot import Robot
 from fr3_gym import FR3Env, SafetyLimits
 from fr3_gym.state import DEFAULT_TIP_IN_FLANGE
@@ -42,7 +43,7 @@ NOTES = "stage 1 go-to-pose (contact_lab reach programme)"
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-DATA_DIR = HERE / "data"  # ignored by git
+DATA_DIR = data_dir(HERE.name, fallback=HERE / "data")  # $FRANKA_DATA_DIR/<this folder>; unset: ./data (ignored by git)
 
 
 def main() -> None:

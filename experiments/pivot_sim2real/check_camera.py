@@ -6,7 +6,7 @@
 No robot needed. Every processed frame is kept; the summary gives the numbers the sim needs for
 its camera model (rate, capture → result latency, dropout fraction, position and tilt noise of a
 static block) and the mean pose, to compare with the touch-off (position) or a known wedge
-(tilt). Writes data/camera_check_<label>_<stamp>.{json,npz}.
+(tilt). Writes camera_check_<label>_<stamp>.{json,npz} in $FRANKA_DATA_DIR/pivot_sim2real/.
 
 Before: the block with its tags at its place; configs/perception/extrinsics.yaml calibrated
 (calibrate_camera.py), or --allow-uncalibrated for noise/latency only.
@@ -19,13 +19,14 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+from arm_client.paths import data_dir
 from arm_client.perception import CameraConfig, make_block_camera
 
 # --- Parameters ---------------------------------------------------------------------------------
 SECONDS = 20.0
 
 HERE = Path(__file__).resolve().parent
-DATA_DIR = HERE / "data"  # ignored by git
+DATA_DIR = data_dir(HERE.name, fallback=HERE / "data")  # $FRANKA_DATA_DIR/<this folder>; unset: ./data (ignored by git)
 
 
 def summarize(rows: list[dict], seconds: float) -> dict:

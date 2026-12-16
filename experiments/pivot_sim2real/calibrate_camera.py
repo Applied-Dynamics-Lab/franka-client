@@ -1,7 +1,7 @@
 """Stage 0b, camera extrinsics: eye-to-hand calibration with a tag on the hand.
 
     pixi run -e humble python experiments/pivot_sim2real/calibrate_camera.py           # asks before moving
-    pixi run -e humble python experiments/pivot_sim2real/calibrate_camera.py --from-file data/calib_<stamp>.npz
+    pixi run -e humble python experiments/pivot_sim2real/calibrate_camera.py --from-file $FRANKA_DATA_DIR/pivot_sim2real/calib_<stamp>.npz
 
 A tag (CALIB_TAG_ID, CALIB_TAG_SIZE, the block's family) is fixed flat on the hand, facing the
 camera at the center pose. The arm visits N_POSES poses around CENTER (positions ±POSITION_SPAN,
@@ -10,7 +10,8 @@ after SETTLE s, the tag corners of FRAMES_PER_POSE frames are averaged. The hand
 the kinematic model at the measured joints (`Robot.fk()`, the IK link). Then
 `arm_client.perception.calibration.calibrate_eye_to_hand` solves the camera pose and the tag's
 pose on the hand, and, if the residuals pass, writes configs/perception/extrinsics.yaml
-(calibrated: true). The samples are saved in data/ to re-solve offline (--from-file).
+(calibrated: true). The samples are saved in $FRANKA_DATA_DIR/pivot_sim2real/ (unset:
+data/ here) to re-solve offline (--from-file).
 
 Before: the block is off the table (the poses pass over its place), the camera streams
 (`fr3 camera` shows the hand tag), the arm is free to move around CENTER.
@@ -22,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+from arm_client.paths import data_dir
 from arm_client.perception import BlockTrackerConfig, CameraConfig, CameraExtrinsics, Intrinsics, TagDetector, make_camera
 from arm_client.perception.calibration import CalibrationSample, calibrate_eye_to_hand, calibration_poses
 from arm_client.perception.geometry import T_to_dict, default_extrinsics_path, make_T
@@ -43,7 +45,7 @@ MAX_RESIDUAL_MM = 6.0
 SEED = 0
 
 HERE = Path(__file__).resolve().parent
-DATA_DIR = HERE / "data"  # ignored by git
+DATA_DIR = data_dir(HERE.name, fallback=HERE / "data")  # $FRANKA_DATA_DIR/<this folder>; unset: ./data (ignored by git)
 
 
 def collect(args) -> tuple[list[CalibrationSample], Intrinsics, dict]:

@@ -4,8 +4,8 @@ Copy this folder, rename it, then change the parameters and `run_condition`.
 
     pixi run -e humble python experiments/<your_exp>/run.py
 
-Each condition is recorded as one run in data/<NAME>_<condition>_<date>_<time>/ (never
-overwritten), summarized right after it ends. data/session_<NAME>_<date>_<time>.json lists the
+Each condition is recorded as one run in $FRANKA_DATA_DIR/<this folder>/<NAME>_<condition>_<date>_<time>/ (never
+overwritten), summarized right after it ends. The session_<NAME>_<date>_<time>.json next to them lists the
 runs of this invocation; give it to analyze.py (or load it in a notebook) to compare them.
 """
 
@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 from analyze import summarize
+from arm_client.paths import data_dir
 from arm_client.robot import Robot
 
 # --- Parameters ---------------------------------------------------------------------------------
@@ -25,7 +26,7 @@ SPEED = 0.05  # (m/s) end-effector speed
 NOTES = "template experiment"  # free text saved with every run
 
 HERE = Path(__file__).resolve().parent
-DATA_DIR = HERE / "data"  # ignored by git (.gitignore in this folder)
+DATA_DIR = data_dir(HERE.name, fallback=HERE / "data")  # $FRANKA_DATA_DIR/<this folder>; unset: ./data (ignored by git)
 
 
 def run_condition(robot: Robot, condition: str, run) -> None:

@@ -1214,7 +1214,7 @@ class Robot:
     def record(
         self,
         name: str | None = None,
-        output_dir: str = "data/runs",
+        output_dir: str | None = None,
         rate_hz: float | None = 100.0,
         notes: str = "",
         metadata: dict | None = None,
@@ -1235,7 +1235,8 @@ class Robot:
 
         Args:
             name: run directory name; default ``run_<date>_<time>``. Never overwrites a run.
-            output_dir: where run directories are written.
+            output_dir: where run directories are written; default ``$FRANKA_DATA_DIR/runs``
+                (`arm_client.paths`; unset: ``data/runs`` in the current folder).
             rate_hz: at most this many samples per second per stream; None keeps all.
             notes: free text stored with the run.
             metadata: more values for ``metadata.json`` (the experiment's parameters).

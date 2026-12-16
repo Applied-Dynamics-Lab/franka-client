@@ -168,6 +168,13 @@ workstation (Linux). They talk to the server over ROS 2, but you do not need to 
     ```
     The last line prints `position [0.3069, -0.0000, 0.4869] m, rpy [180.0, -0.0, 0.0] deg`.
 
+5. Choose your data folder: recorded runs go there, and the [run viewer](packages/fr3-viz.md)
+   looks for them there. Add to `~/.bashrc` (or `~/.zshrc`), then open a new terminal:
+    ```bash
+    export FRANKA_DATA_DIR=/usr/local/data/$USER/data
+    ```
+    Without it, runs go to `data/` in the folder you run the command from.
+
 Every command runs in the pixi environment: prefix it with `pixi run -e humble`, or open a shell
 with `pixi shell -e humble` once and type the commands directly (`fr3 status`, `python ...`).
 
@@ -233,9 +240,10 @@ session: each one checks a part of the setup.
 5. Record a run and look at it
     ```bash
     pixi run -e humble fr3 record --name first_run --seconds 10
+    pixi run -e humble viz
     ```
-    Open `data/runs/first_run/samples.mcap` in [Foxglove](https://app.foxglove.dev) (drag the file
-    into the page).
+    The run is in `$FRANKA_DATA_DIR/runs/first_run/`. Open [http://localhost:8000](http://localhost:8000)
+    and click `first_run` to replay it ([Run viewer](packages/fr3-viz.md)).
 
 Next:
 

@@ -1,7 +1,7 @@
 """Analysis of the sim2real runs (fr3_gym): loop timing and tracking, per run.
 
-    pixi run -e humble python experiments/pivot_sim2real/analyze.py data/session_<...>.json
-    pixi run -e humble python experiments/pivot_sim2real/analyze.py data/<run_dir> [<run_dir> ...]
+    pixi run -e humble python experiments/pivot_sim2real/analyze.py $FRANKA_DATA_DIR/pivot_sim2real/session_<...>.json
+    pixi run -e humble python experiments/pivot_sim2real/analyze.py $FRANKA_DATA_DIR/pivot_sim2real/<run_dir> [<run_dir> ...]
 
 Runs written by `FR3Env` have the streams ``action`` (``target``, ``phase``, ...) and ``obs``
 (``fingertip``, ``joint_q``, ``flange_wrench``, ``lateness``, ``state_age``, ...), one sample of

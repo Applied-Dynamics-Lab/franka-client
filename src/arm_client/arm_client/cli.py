@@ -323,9 +323,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("teleop", cmd_teleop, "Drag a gizmo in the browser; the robot follows (fr3_pose_controller)")
     p.add_argument("--rate", type=float, default=30.0, help="target rate [Hz]")
 
-    p = add("record", cmd_record, "Record the robot's state to data/runs/<name>/ until Ctrl-C")
+    p = add("record", cmd_record, "Record the robot's state to $FRANKA_DATA_DIR/runs/<name>/ until Ctrl-C")
     p.add_argument("--name", default=None, help="run name (default: run_<date>_<time>)")
-    p.add_argument("--output-dir", default="data/runs", help="where runs are written")
+    p.add_argument("--output-dir", default=None, help="where runs are written (default: $FRANKA_DATA_DIR/runs, unset: data/runs)")
     p.add_argument("--rate", type=float, default=100.0, help="samples per second per stream")
     p.add_argument("--seconds", type=float, default=None, help="stop after this long (default: Ctrl-C)")
     p.add_argument("--notes", default="", help="free text stored with the run")

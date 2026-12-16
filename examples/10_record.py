@@ -1,7 +1,7 @@
 """Record a run: move the robot, log your own events, load the data back.
 
-The run is written to data/runs/<name>/ (samples.mcap opens in Foxglove, metadata.json holds
-the parameters). A run is never overwritten: a second "square" run becomes "square_2".
+The run is written to $FRANKA_DATA_DIR/runs/<name>/ (unset: data/runs/; replay it with
+`pixi run -e humble viz`; metadata.json holds the parameters). A run is never overwritten: a second "square" run becomes "square_2".
 """
 
 from arm_client.robot import Robot
