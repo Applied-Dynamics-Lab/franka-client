@@ -267,10 +267,20 @@ def timing(run_dir, stall_ms: float = 30.0) -> dict:
     late, age = obs["lateness"].to_numpy() * 1e3, obs["state_age"].to_numpy() * 1e3
     gc_ms = obs["gc_ms"].to_numpy(dtype=float) if "gc_ms" in obs else np.full(len(obs), np.nan)
     gc_gen = obs["gc_gen"].to_numpy(dtype=float) if "gc_gen" in obs else np.full(len(obs), np.nan)
-    stalls = [
-        {"t": float(ts[i + 1] - ts[0]), "period_ms": float(period[i]), "gc_ms": float(gc_ms[i + 1]), "gc_gen": int(gc_gen[i + 1]) if np.isfinite(gc_gen[i + 1]) else None}
-        for i in np.flatnonzero(period > stall_ms)
-    ]
+    success = obs["command_success_rate"].to_numpy(dtype=float) if "command_success_rate" in obs else np.full(len(obs), np.nan)
+    stalls = []
+    for i in np.flatnonzero(period > stall_ms):
+        # a collection triggered while a step logs is counted at the next step or two: look around
+        w = slice(max(i - 1, 0), min(i + 4, len(gc_ms)))
+        j = w.start + int(np.nanargmax(gc_ms[w])) if np.isfinite(gc_ms[w]).any() else i + 1
+        stalls.append(
+            {
+                "t": float(ts[i + 1] - ts[0]),
+                "period_ms": float(period[i]),
+                "gc_ms": float(gc_ms[j]),
+                "gc_gen": int(gc_gen[j]) if np.isfinite(gc_gen[j]) else None,
+            }
+        )
     duration = float(ts[-1] - ts[0])
     return {
         "duration_s": duration,
@@ -281,6 +291,10 @@ def timing(run_dir, stall_ms: float = 30.0) -> dict:
         "stalls_per_min": 60.0 * len(stalls) / duration if duration > 0 else np.nan,
         "gc_full_per_min": 60.0 * float(np.sum(gc_gen == 2)) / duration if duration > 0 else np.nan,
         "gc_ms_max": float(np.nanmax(gc_ms)) if np.isfinite(gc_ms).any() else np.nan,
+        # libfranka: fraction of the mini-PC's 1 kHz commands that reached the robot in time
+        # (< 1: the server's link or real-time loop is failing; a reflex follows)
+        "command_success_min": float(np.nanmin(success)) if np.isfinite(success).any() else np.nan,
+        "command_success_low_s": float(np.sum(success < 0.95) * np.median(np.diff(ts))) if len(ts) > 1 else 0.0,
         "stalls": stalls,
     }
 
@@ -295,7 +309,7 @@ def timing_report(paths) -> None:
         head = {k: round(v, 2) for k, v in m.items() if k != "stalls"}
         print(f"{r.name} (gc {meta.get('gc_during_episode', 'on')}): {head}")
         for st in m["stalls"]:
-            print(f"    stall at {st['t']:6.2f} s: {st['period_ms']:5.0f} ms, gc on that step {st['gc_ms']:6.1f} ms (generation {st['gc_gen']})")
+            print(f"    stall at {st['t']:6.2f} s: {st['period_ms']:5.0f} ms, gc around it {st['gc_ms']:6.1f} ms (generation {st['gc_gen']})")
 
 
 # -- comparisons --------------------------------------------------------------------------------------

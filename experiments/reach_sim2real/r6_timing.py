@@ -28,7 +28,7 @@ REPETITIONS = 2
 HOLD = [Segment("step", (0.0, 0.0, 0.0), 0.0, DURATION)]  # the target stays where the fingertip is
 RELAXED = replace(LIMITS, max_state_age=1.0, max_lateness=100.0)  # record, do not abort
 CONDITIONS = [
-    Condition("gc_on", HOLD, limits=RELAXED, repetitions=REPETITIONS),
+    Condition("gc_on", HOLD, limits=RELAXED, repetitions=REPETITIONS, gc_during_episode="on"),
     Condition("gc_freeze", HOLD, limits=RELAXED, repetitions=REPETITIONS, gc_during_episode="freeze"),
     Condition("gc_off", HOLD, limits=RELAXED, repetitions=REPETITIONS, gc_during_episode="off"),
 ]

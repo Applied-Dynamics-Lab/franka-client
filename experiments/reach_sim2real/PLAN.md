@@ -55,6 +55,16 @@ Python's garbage collector (a full collection takes ~50 ms offline with the stud
 47 → 0.9 ms after `gc.freeze()`). fr3_gym now logs `gc_ms` / `gc_gen` per step and has
 `gc_during_episode="freeze" | "off"`; R6 rerun with `gc_on` / `gc_freeze` / `gc_off` decides it.
 
+R6, second session (2026-12-17, `session_r6_20261217_105044`): **confirmed**. `gc_on`: 1-2 stalls
+a minute, each a 73 ms full collection; `gc_freeze`: no stall in 2 min, worst lateness 0.8 ms
+(collections ≤ 16 ms). `freeze` is now the study's default (`Condition.gc_during_episode`).
+Both sessions that day ended with the server dying (libfranka reflex
+`communication_constraints_violation`, `ros2_control_node` terminated): libfranka's
+`command_success_rate` fell from 1.0 to 0.3-0.7 about 3.5 min into each session (4th run) and
+stayed low until the reflex, with `joint_trajectory_controller` holding and the client only
+reading (dry run). A mini-PC ↔ robot link / real-time problem, not the client's; to diagnose on
+the server side. The study now stops when no robot state arrives for 1 s after an abort.
+
 ## 2. Questions, one experiment each
 
 | # | Question | Conditions (robot) | Measured | Sim counterpart |

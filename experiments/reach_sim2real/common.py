@@ -44,6 +44,7 @@ TIP_IN_FLANGE = DEFAULT_TIP_IN_FLANGE  # hand TCP + 5 cm, as the sim
 CONTROLLER_POINT_IN_FLANGE = None  # the Desk EE until the server's ee_offset is the fingertip
 LIMITS = SafetyLimits(max_force=15.0)  # free space: any contact is unexpected
 TIMING_ABORTS = ("loop", "robot state")  # the study goes on after these (R6 is about them)
+SERVER_GONE_S = 1.0  # (s) no robot state for this long after an abort: the server is down, stop
 
 # osc_controller parameters read back into every run's metadata (and any friction.* the server has)
 OSC_READBACK = [
@@ -86,7 +87,7 @@ class Condition:
     tail: float = 0.5
     record_robot_state: bool = True
     limits: SafetyLimits | None = None
-    gc_during_episode: str = "on"
+    gc_during_episode: str = "freeze"  # R6 (2026-12-17): "on" stalls the loop 74 ms a minute, "freeze" never
 
     @property
     def duration(self) -> float:
@@ -127,6 +128,16 @@ def _plain(value):
     if isinstance(value, (list, tuple)):
         return [_plain(v) for v in value]
     return value
+
+
+def server_gone(robot) -> bool:
+    """No FrankaRobotState for `SERVER_GONE_S`: the server stopped (e.g. a libfranka reflex)."""
+    time.sleep(0.2)
+    try:
+        _, received = robot.franka_robot_state
+    except RuntimeError:
+        return True
+    return time.monotonic() - received > SERVER_GONE_S
 
 
 def run_episode(robot, condition: Condition, run, dry_run: bool, **env_kwargs) -> dict:
@@ -216,11 +227,18 @@ def run_study(name: str, conditions: list[Condition], notes: str, args: argparse
                 print(f"[{condition.name} {rep}] {summarize(run.run_dir)}")
                 if info.get("abort"):
                     print(f"[{condition.name} {rep}] aborted: {info['abort']}")
+                    if server_gone(robot):
+                        raise SystemExit(f"stopped: no robot state for {SERVER_GONE_S:.0f} s, the server is down (see its log)")
                     if not str(info["abort"]).startswith(TIMING_ABORTS):  # force, fault, refused target: look first
                         raise SystemExit("stopped: an abort other than timing; check the run before going on")
     finally:
-        if not args.dry_run:
-            client.load_param_config(OSC_PRESET)
-        robot.shutdown()
+        try:
+            if not args.dry_run and not server_gone(robot):
+                client.load_param_config(OSC_PRESET)
+        finally:
+            try:
+                robot.shutdown()
+            except Exception:  # noqa: BLE001 - Ctrl-C already shut rclpy down
+                pass
     print(f"session: {session_file}")
     return session_file if session["runs"] else None

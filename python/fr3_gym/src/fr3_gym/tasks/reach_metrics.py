@@ -139,6 +139,11 @@ def _origin(events, target: NDArray, tip: NDArray) -> NDArray:
     return tip[0].copy()
 
 
+def _nanmax(v) -> float:
+    v = np.asarray(v, dtype=float)
+    return float(np.nanmax(v)) if np.isfinite(v).any() else float("nan")
+
+
 def _nanmean(v) -> float:
     v = np.asarray(v, dtype=float)
     return float(np.nanmean(v)) if np.isfinite(v).any() else float("nan")
@@ -177,6 +182,6 @@ def reach_metrics(streams: Mapping[str, Any], metadata: Mapping[str, Any] | None
         "final_error_step_mm": _nanmean(finals["step"]),
         "final_error_move_mm": _nanmean(finals["move"]),
         "rise_time_ms": _nanmean([s["rise_time_ms"] for s in done]),
-        "overshoot_max_pct": float(np.nanmax([s["overshoot_pct"] for s in done])) if done else float("nan"),
+        "overshoot_max_pct": _nanmax([s["overshoot_pct"] for s in done]),
         "segments": segs,
     }
