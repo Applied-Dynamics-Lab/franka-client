@@ -72,11 +72,13 @@ class Condition:
             ``Q_READY`` first); None starts at ``Q_READY``'s fingertip.
         repetitions: runs of this condition.
         tail: time recorded after the programme ends [s].
-        record_robot_state: also record the 1 kHz ``FrankaRobotState`` (kept at 100 Hz). Needed
-            for the joint torques (friction).
+        record_robot_state: also record the ``FrankaRobotState`` (every message, 1 kHz, with the
+            separate recorder; 100 Hz in this process). Needed for the joint torques (friction).
         limits: safety limits for this condition (default `LIMITS`).
         gc_during_episode: Python's garbage collector during the episode (FR3Env): ``"on"``,
             ``"freeze"`` or ``"off"``.
+        recorder: ``"process"`` records in a separate process (`robot.record`'s default),
+            ``"in_process"`` on the robot's node, in the loop's process.
     """
 
     name: str
@@ -88,6 +90,7 @@ class Condition:
     record_robot_state: bool = True
     limits: SafetyLimits | None = None
     gc_during_episode: str = "freeze"  # R6 (2026-12-17): "on" stalls the loop 74 ms a minute, "freeze" never
+    recorder: str = "process"
 
     @property
     def duration(self) -> float:
@@ -217,8 +220,17 @@ def run_study(name: str, conditions: list[Condition], notes: str, args: argparse
                     "limits": (condition.limits or LIMITS).__dict__,
                     "dry_run": args.dry_run,
                     "gc_during_episode": condition.gc_during_episode,
+                    "recorder": condition.recorder,
                 }
-                with robot.record(run_name, output_dir=DATA_DIR, notes=notes, metadata=metadata, robot_state=condition.record_robot_state) as run:
+                record = robot.record(
+                    run_name,
+                    output_dir=DATA_DIR,
+                    notes=notes,
+                    metadata=metadata,
+                    robot_state=condition.record_robot_state,
+                    process=condition.recorder == "process",
+                )
+                with record as run:
                     info = run_episode(robot, condition, run, args.dry_run)
                 session["runs"].append(run.run_dir.name)
                 DATA_DIR.mkdir(parents=True, exist_ok=True)

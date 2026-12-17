@@ -9,8 +9,15 @@ the 1 kHz robot state recorded. The loop does not wait for the state, so the who
 stopped: suspected Python's garbage collector (a full collection stops every thread). Now: the
 collector as usual, frozen (`gc.freeze()` at the start: a full collection 47 -> 0.9 ms offline)
 and off during the episode (FR3Env `gc_during_episode`); the ``gc_ms`` /
-``gc_gen`` columns tell whether each stall is a collection. Run the camera too (`fr3 camera` in
-another terminal) for the pivot's load once this is settled.
+``gc_gen`` columns tell whether each stall is a collection.
+
+Second session (2026-12-17, `session_r6_20261217_105044`): each stall is a 73 ms full collection;
+frozen, none in 2 min. Most of the garbage came from decoding the 1 kHz robot state in the loop's
+process (0.4 ms of Python per message, ~40 % of a core). Now `Robot` keeps it serialized and
+decodes it when read, and the run is recorded by a separate process (with every robot state, 1 kHz).
+Third session: does that remove the stalls without the freeze? ``gc_on_in_process`` keeps the
+recorder in the loop's process (robot state at 100 Hz), to separate the two changes. Run the camera
+too (`fr3 camera` in another terminal) for the pivot's load once this is settled.
 
     pixi run -e humble python experiments/reach_sim2real/r6_timing.py --dry-run
     pixi run -e humble python experiments/reach_sim2real/analysis.py --timing $FRANKA_DATA_DIR/reach_sim2real/session_r6_<...>.json
@@ -30,9 +37,9 @@ RELAXED = replace(LIMITS, max_state_age=1.0, max_lateness=100.0)  # record, do n
 CONDITIONS = [
     Condition("gc_on", HOLD, limits=RELAXED, repetitions=REPETITIONS, gc_during_episode="on"),
     Condition("gc_freeze", HOLD, limits=RELAXED, repetitions=REPETITIONS, gc_during_episode="freeze"),
-    Condition("gc_off", HOLD, limits=RELAXED, repetitions=REPETITIONS, gc_during_episode="off"),
+    Condition("gc_on_in_process", HOLD, limits=RELAXED, repetitions=REPETITIONS, gc_during_episode="on", recorder="in_process"),
 ]
-NOTES = "R6 timing: shadow runs, garbage collector on or off during the episode"
+NOTES = "R6 timing: shadow runs, robot state decoded on read, recorder in a separate process or not, collector on or frozen"
 
 if __name__ == "__main__":
     args = parse_args(__doc__.split("\n")[0])

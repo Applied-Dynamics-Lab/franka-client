@@ -106,7 +106,8 @@ With `recording=` (a `robot.record(...)` run), every step is logged on the same 
   (e.g. the policy's own observation and action vector);
 - `obs`: fingertip, joints, wrench, loop timing, block;
 - `event`: `reset`, `tare`, `abort` and the labels of `end_episode`;
-- with `robot_state=True`, the full robot state at 100 Hz; with a camera, every frame.
+- with `robot_state=True`, the full robot state at 1 kHz (recorded by a separate process, which
+  never pauses the loop); with a camera, every frame.
 
 Robot and sim runs use the same streams, so the [run viewer](fr3-viz.md) and the analysis scripts
 load both the same way.

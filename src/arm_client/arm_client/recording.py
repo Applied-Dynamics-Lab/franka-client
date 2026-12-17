@@ -13,14 +13,28 @@ stamp is the ``t_s`` column. The sample timestamp is the local receive time minu
 the recording, so every stream shares one clock (streams have their own sample times: do not
 assume they line up).
 
-Messages are kept at most ``rate_hz`` per topic; the others are dropped before they are decoded,
-since decoding runs on the robot's single-threaded executor. The run directory holds
-``samples.mcap`` (opens in Foxglove) and ``metadata.json``.
+Messages are kept at most ``rate_hz`` per topic (a topic can set its own); the others are dropped
+before they are decoded. The run directory holds ``samples.mcap`` (opens in Foxglove) and
+``metadata.json``.
+
+`Recording` subscribes on a node of the calling process: decoding (~0.4 ms of Python for one
+``FrankaRobotState``) and the collections it causes then pause that process's other threads.
+`ProcessRecording` (``robot.record()``'s default) runs the same `Recording` in a separate process
+with its own node, which can then keep every message (``FrankaRobotState`` at 1 kHz); samples
+logged with ``run.log()`` are sent to it and stamped with the same clock (``time.monotonic``,
+system-wide).
 """
 
 from __future__ import annotations
 
+import os
+import pickle
+import socket
+import subprocess
+import sys
+import threading
 import time
+import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,12 +42,19 @@ from typing import Any
 
 import numpy as np
 from experiment_logger import ExperimentLogger, LoggingConfig
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message
 
 from .paths import data_dir
 
-__all__ = ["Recording", "RecordedTopic", "flatten_message"]
+__all__ = ["ProcessRecording", "Recording", "RecordedTopic", "flatten_message"]
+
+STOP_TIMEOUT_S = 300.0  # ProcessRecording.stop: the process writes everything before answering
+RUN_RATE = "run"  # RecordedTopic.rate_hz: the recording's rate_hz
+
+# Best effort (matches any publisher) with a deep reader queue: a pause of the recording
+# process (a collection, a slow write) delays messages instead of dropping them (1 s at 1 kHz).
+RECORDING_QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, history=HistoryPolicy.KEEP_LAST, depth=1000)
 
 _SKIP_FIELDS = {"frame_id", "name"}
 
@@ -85,6 +106,7 @@ class RecordedTopic:
     topic: str
     msg_type: type
     stream: str
+    rate_hz: float | None | str = RUN_RATE  # this topic's rate; None keeps every message
 
 
 class Recording:
@@ -126,21 +148,22 @@ class Recording:
         streams = [t.stream for t in topics]
         if len(set(streams)) != len(streams):
             raise ValueError(f"Each topic needs its own stream name, got {streams}")
+        for t in topics:
+            if t.rate_hz is not None and t.rate_hz != RUN_RATE and not t.rate_hz > 0:
+                raise ValueError(f"{t.stream}: rate_hz must be > 0, None or {RUN_RATE!r}, got {t.rate_hz}")
         self.node = node
         self.topics = tuple(topics)
         self.rate_hz = rate_hz
         self._clock = clock
-        self._period_s = 0.0 if rate_hz is None else 1.0 / rate_hz
         self.metadata = {
             "name": name,
             "notes": notes,
             "rate_hz": rate_hz,
             "topics": {t.stream: t.topic for t in self.topics},
+            "topic_rates_hz": {t.stream: self._rate(t) for t in self.topics},
             **(metadata or {}),
         }
-        config = (
-            LoggingConfig.to_file(str(output_dir), run_name=name, notes=notes) if save else LoggingConfig.in_memory()
-        )
+        config = LoggingConfig.to_file(str(output_dir), run_name=name, notes=notes) if save else LoggingConfig.in_memory()
         self._logger = ExperimentLogger(config, metadata=self.metadata)
         self._subscriptions = []
         self.t0: float | None = None
@@ -168,9 +191,7 @@ class Recording:
         self.t0 = self._clock()
         for spec in self.topics:
             callback = self._make_callback(spec)
-            self._subscriptions.append(
-                self.node.create_subscription(spec.msg_type, spec.topic, callback, qos_profile_sensor_data, raw=True)
-            )
+            self._subscriptions.append(self.node.create_subscription(spec.msg_type, spec.topic, callback, RECORDING_QOS, raw=True))
 
     def stop(self) -> None:
         """Unsubscribe and write the run (blocks until every sample is on disk)."""
@@ -182,20 +203,26 @@ class Recording:
 
     # -- samples ------------------------------------------------------------------------------
 
-    def log(self, stream: str, values: dict[str, Any]) -> None:
+    def log(self, stream: str, values: dict[str, Any], at: float | None = None) -> None:
         """Add your own sample to ``stream`` (e.g. an event, a parameter that changed), now.
 
-        Values are numbers, arrays or strings. Thread-safe.
+        Values are numbers, arrays or strings. ``at``: the sample's time on the recording's clock
+        instead of now. Thread-safe.
         """
         if self.t0 is None:
             raise RuntimeError("Start the recording before logging to it")
         if stream in self.counts:
             raise ValueError(f"'{stream}' is a recorded topic's stream: log to another name")
-        self._logger.log_sample(stream, values, timestamp_s=self._clock() - self.t0)
+        now = self._clock() if at is None else at
+        self._logger.log_sample(stream, values, timestamp_s=max(now - self.t0, 0.0))
+
+    def _rate(self, spec: RecordedTopic) -> float | None:
+        return self.rate_hz if spec.rate_hz == RUN_RATE else spec.rate_hz
 
     def _make_callback(self, spec: RecordedTopic) -> Callable[[bytes], None]:
         next_keep = [-np.inf]
-        period = self._period_s
+        rate = self._rate(spec)
+        period = 0.0 if rate is None else 1.0 / rate
 
         def callback(raw: bytes) -> None:
             now = self._clock()
@@ -233,4 +260,169 @@ class Recording:
 
     def summary(self) -> str:
         """Samples per recorded stream, e.g. for a print at the end of a run."""
+        return ", ".join(f"{stream} {n}" for stream, n in self.counts.items())
+
+
+class ProcessRecording:
+    """A `Recording` run by a separate process, with the same interface (saved runs only).
+
+    The process subscribes to ``topics`` on its own node (in ``namespace``), decodes and writes
+    them; the caller's process only sends the samples given to `log` (pickled over a socket, tens
+    of microseconds). `start` waits until the process listens (about a second: it imports rclpy).
+    ``counts`` are known after `stop`. If the process dies, `log` warns once and drops samples,
+    and `stop` raises.
+
+    Args:
+        namespace: ROS namespace of the recording node: relative topic names resolve in it
+            (the robot node's namespace).
+        topics, name, output_dir, rate_hz, notes, metadata: as for `Recording`.
+        start_timeout: how long `start` waits for the process (s).
+    """
+
+    def __init__(
+        self,
+        namespace: str,
+        topics: Sequence[RecordedTopic],
+        name: str | None = None,
+        output_dir: str | Path | None = None,
+        rate_hz: float | None = 100.0,
+        notes: str = "",
+        metadata: dict[str, Any] | None = None,
+        start_timeout: float = 30.0,
+    ) -> None:
+        # checks the arguments and builds the metadata, as the process will
+        self._spec = Recording(None, topics, name=None, output_dir=output_dir, rate_hz=rate_hz, notes=notes, metadata=metadata, save=False)
+        output_dir = Path(output_dir) if output_dir is not None else data_dir("runs")
+        self.name = free_run_name(output_dir, name) if name is not None else None
+        self._spec.metadata["name"] = self.name
+        self._args = {
+            "namespace": namespace,
+            "topics": list(topics),
+            "name": self.name,
+            "output_dir": str(output_dir),
+            "rate_hz": rate_hz,
+            "notes": notes,
+            "metadata": {k: v for k, v in self._spec.metadata.items() if k not in ("name", "notes", "rate_hz", "topics", "topic_rates_hz")},
+        }
+        self.topics = self._spec.topics
+        self.rate_hz = rate_hz
+        self.metadata = self._spec.metadata
+        self.counts: dict[str, int] = {t.stream: 0 for t in self.topics}
+        self.t0: float | None = None
+        self.start_timeout = start_timeout
+        self._run_dir: Path | None = None
+        self._process: subprocess.Popen | None = None
+        self._conn = None
+        self._send_lock = threading.Lock()
+        self._lost: str | None = None
+
+    # -- lifecycle ----------------------------------------------------------------------------
+
+    def __enter__(self) -> ProcessRecording:
+        self.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+    @property
+    def recording(self) -> bool:
+        return self._conn is not None
+
+    def start(self) -> None:
+        """Start the recording process; returns once it is subscribed (time 0 of every stream)."""
+        from multiprocessing.connection import Connection
+
+        if self._process is not None:
+            raise RuntimeError("A Recording can only be started once")
+        ours, theirs = socket.socketpair()
+        ours.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 * 1024 * 1024)
+        self._process = subprocess.Popen(
+            [sys.executable, "-m", "arm_client.recorder_process", str(theirs.fileno())],
+            pass_fds=(theirs.fileno(),),
+            start_new_session=True,  # Ctrl-C in the terminal stops the caller, which then stops this
+        )
+        theirs.close()
+        self._conn = Connection(os.dup(ours.fileno()))
+        ours.close()
+        try:
+            self._conn.send(self._args)
+            if not self._conn.poll(self.start_timeout):
+                raise RuntimeError(f"The recording process did not start within {self.start_timeout:.0f} s")
+            kind, *payload = self._conn.recv()
+        except (EOFError, OSError, RuntimeError) as e:
+            self._kill()
+            raise RuntimeError(f"The recording process failed to start: {e}") from e
+        if kind == "error":
+            self._kill()
+            raise RuntimeError(f"The recording process failed to start: {payload[0]}")
+        run_dir, self.t0 = payload
+        self._run_dir = Path(run_dir) if run_dir else None
+
+    def stop(self) -> None:
+        """Stop the recording process (blocks until every sample is on disk)."""
+        if self._conn is None:
+            return
+        conn, self._conn = self._conn, None
+        error = self._lost
+        try:
+            with self._send_lock:
+                conn.send(("stop",))
+            # writing a long 1 kHz run can take a while; the process only answers when done
+            if not conn.poll(STOP_TIMEOUT_S):
+                raise TimeoutError(f"no answer within {STOP_TIMEOUT_S:.0f} s")
+            kind, *payload = conn.recv()
+            if kind == "stopped":
+                self.counts.update(payload[0])
+            else:
+                error = payload[0]
+            self._process.wait(timeout=10.0)
+        except (EOFError, OSError, TimeoutError, subprocess.TimeoutExpired) as e:
+            error = error or f"{type(e).__name__}: {e}"
+            self._kill()
+        finally:
+            conn.close()
+        if error:
+            raise RuntimeError(f"The recording process failed: {error} (run {self._run_dir})")
+
+    def _kill(self) -> None:
+        if self._process is not None and self._process.poll() is None:
+            self._process.kill()
+            self._process.wait()
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
+    # -- samples ------------------------------------------------------------------------------
+
+    def log(self, stream: str, values: dict[str, Any]) -> None:
+        """Add your own sample to ``stream``, stamped now (sent to the recording process).
+
+        Values are numbers, arrays or strings. Thread-safe.
+        """
+        if self.t0 is None:
+            raise RuntimeError("Start the recording before logging to it")
+        if stream in self.counts:
+            raise ValueError(f"'{stream}' is a recorded topic's stream: log to another name")
+        now = time.monotonic()
+        conn = self._conn
+        if conn is None or self._lost:
+            return
+        data = pickle.dumps(("log", stream, values, now), protocol=pickle.HIGHEST_PROTOCOL)
+        try:
+            with self._send_lock:
+                conn.send_bytes(data)
+        except OSError as e:
+            self._lost = f"{type(e).__name__}: {e}"
+            warnings.warn(f"The recording process is gone ({self._lost}): samples are no longer recorded", stacklevel=2)
+
+    # -- results ------------------------------------------------------------------------------
+
+    @property
+    def run_dir(self) -> Path | None:
+        """Where the run is written."""
+        return self._run_dir
+
+    def summary(self) -> str:
+        """Samples per recorded stream (after `stop`), e.g. for a print at the end of a run."""
         return ", ".join(f"{stream} {n}" for stream, n in self.counts.items())

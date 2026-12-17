@@ -58,7 +58,8 @@ robot.shutdown()
 - **One run per condition**, each with its own name. A run is never overwritten: a second
   `approach_slow` becomes `approach_slow_2`. The template adds the date and time to every name.
 - **Recorded by default:** `joint_states`, `ee_pose`, `ee_wrench` (external force), `target_pose`;
-  `robot_state=True` adds the full robot state. `run.log(stream, values)` adds your own streams.
+  `robot_state=True` adds the full robot state, at 1 kHz (about 50 MB a minute).
+  `run.log(stream, values)` adds your own streams.
 - **Streams have their own sample times.** Use each stream's `ts` column; do not assume the pose
   and joint samples line up.
 - Use `robot.shutdown()` at the end (the template does it in a `finally`).

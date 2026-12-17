@@ -104,9 +104,14 @@ A run is written to `$FRANKA_DATA_DIR/runs/<name>/` (your data folder; unset: `d
 current folder; `output_dir=` to choose): `samples.mcap` (replay it with the
 [run viewer](../packages/fr3-viz.md), or open it in [Foxglove](https://foxglove.dev)) and `metadata.json` (your notes and metadata, the active controller, the start joints, the git
 commit). Recorded streams: `joint_states`, `ee_pose`, `ee_wrench`, `target_pose`, plus
-`robot_state` with `robot_state=True`. Each stream keeps its own sample times (`ts`, seconds
-since the start; `t_s`, the message's ROS stamp): they do not line up between streams. An
-existing run is never overwritten.
+`robot_state` with `robot_state=True` (every message: 1 kHz). Topics are kept at `rate_hz`
+(100 Hz by default). Each stream keeps its own sample times (`ts`, seconds since the start;
+`t_s`, the message's ROS stamp): they do not line up between streams. An existing run is never
+overwritten.
+
+The run is recorded by a separate process (it starts in about half a second), so decoding and
+writing never pause your script: what you `run.log()` is sent to it. `process=False` records in
+your own process instead (and keeps the robot state at `rate_hz`).
 
 ### Teleoperation from the browser
 

@@ -282,6 +282,12 @@ def timing(run_dir, stall_ms: float = 30.0) -> dict:
             }
         )
     duration = float(ts[-1] - ts[0])
+    state_hz = state_gap = np.nan
+    streams = load_streams(run_dir, ["robot_state"])
+    if "robot_state" in streams and "t_s" in streams["robot_state"] and len(streams["robot_state"]) > 1:
+        stamps = np.sort(streams["robot_state"]["t_s"].to_numpy(dtype=float))  # the robot's clock
+        state_hz = (len(stamps) - 1) / (stamps[-1] - stamps[0])
+        state_gap = float(np.diff(stamps).max() * 1e3)
     return {
         "duration_s": duration,
         "late_ms_p99": float(np.percentile(late, 99)),
@@ -295,6 +301,9 @@ def timing(run_dir, stall_ms: float = 30.0) -> dict:
         # (< 1: the server's link or real-time loop is failing; a reflex follows)
         "command_success_min": float(np.nanmin(success)) if np.isfinite(success).any() else np.nan,
         "command_success_low_s": float(np.sum(success < 0.95) * np.median(np.diff(ts))) if len(ts) > 1 else 0.0,
+        # robot states recorded: rate and the longest gap between their stamps (missed messages)
+        "robot_state_hz": state_hz,
+        "robot_state_gap_ms_max": state_gap,
         "stalls": stalls,
     }
 
@@ -307,7 +316,7 @@ def timing_report(paths) -> None:
         m = timing(r)
         meta = json.loads((r / "metadata.json").read_text())
         head = {k: round(v, 2) for k, v in m.items() if k != "stalls"}
-        print(f"{r.name} (gc {meta.get('gc_during_episode', 'on')}): {head}")
+        print(f"{r.name} (gc {meta.get('gc_during_episode', 'on')}, recorder {meta.get('recorder', 'in_process')}): {head}")
         for st in m["stalls"]:
             print(f"    stall at {st['t']:6.2f} s: {st['period_ms']:5.0f} ms, gc around it {st['gc_ms']:6.1f} ms (generation {st['gc_gen']})")
 
