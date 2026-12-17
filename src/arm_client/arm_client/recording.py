@@ -268,7 +268,8 @@ class ProcessRecording:
 
     The process subscribes to ``topics`` on its own node (in ``namespace``), decodes and writes
     them; the caller's process only sends the samples given to `log` (pickled over a socket, tens
-    of microseconds). `start` waits until the process listens (about a second: it imports rclpy).
+    of microseconds). `start` waits until every topic flows in the process (1-2 s: it imports rclpy and discovers
+    the publishers; up to 5 s), so the run starts complete.
     ``counts`` are known after `stop`. If the process dies, `log` warns once and drops samples,
     and `stop` raises.
 

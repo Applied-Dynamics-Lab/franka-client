@@ -109,7 +109,7 @@ commit). Recorded streams: `joint_states`, `ee_pose`, `ee_wrench`, `target_pose`
 `t_s`, the message's ROS stamp): they do not line up between streams. An existing run is never
 overwritten.
 
-The run is recorded by a separate process (it starts in about half a second), so decoding and
+The run is recorded by a separate process (it starts in 1–2 s, once every topic flows), so decoding and
 writing never pause your script: what you `run.log()` is sent to it. `process=False` records in
 your own process instead (and keeps the robot state at `rate_hz`).
 

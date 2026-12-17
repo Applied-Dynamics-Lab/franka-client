@@ -21,8 +21,8 @@ import time
 import traceback
 from multiprocessing.connection import Connection
 
-FIRST_MESSAGE_TIMEOUT_S = 2.0  # wait this long for the first topic's first message before "ready"
-DISCOVERY_S = 0.5  # ... or this long if the first topic has no publisher
+FIRST_MESSAGE_TIMEOUT_S = 5.0  # "ready" once every topic has delivered, waiting at most this long
+DISCOVERY_S = 2.0  # ... or this long if the topics still waiting have no publisher
 
 
 def main(fd: int) -> int:
@@ -62,13 +62,16 @@ def main(fd: int) -> int:
         run.start()
         thread = threading.Thread(target=spin, daemon=True)
         thread.start()
-        # subscriptions take a moment to match the publishers: start once the first topic flows
-        # (or once it is clear nobody publishes it)
-        first = run.topics[0] if run.topics else None
+        # A new process discovers the publishers anew: some topics flow 1-2 s after others (the
+        # robot state, the pose and the wrench from the robot, 2026-12-17). Start once every topic
+        # has delivered, or once the remaining ones have no publisher (nobody sends them).
         started = time.monotonic()
-        while first is not None and run.counts[first.stream] == 0:
+        while True:
+            waiting = [t for t in run.topics if run.counts[t.stream] == 0]
             waited = time.monotonic() - started
-            if waited > FIRST_MESSAGE_TIMEOUT_S or (waited > DISCOVERY_S and node.count_publishers(first.topic) == 0):
+            if not waiting or waited > FIRST_MESSAGE_TIMEOUT_S:
+                break
+            if waited > DISCOVERY_S and all(node.count_publishers(t.topic) == 0 for t in waiting):
                 break
             time.sleep(0.01)
         gc.freeze()  # the imports and the setup: never scanned again
