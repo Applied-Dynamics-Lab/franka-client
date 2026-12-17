@@ -65,6 +65,16 @@ stayed low until the reflex, with `joint_trajectory_controller` holding and the 
 reading (dry run). A mini-PC ↔ robot link / real-time problem, not the client's; to diagnose on
 the server side. The study now stops when no robot state arrives for 1 s after an abort.
 
+R6 third session (2026-12-17, `session_r6_20261217_153246`), robot state decoded on read:
+- separate recorder, collector on: one full collection in 2 min (58 ms, 8 s into the first run;
+  none in the second), against one a minute before;
+- separate recorder, frozen: no collection at all (longest 0.03 ms), no stall, lateness 0;
+- recorder in the loop's process, collector on: as before, 2 stalls a minute (83-86 ms
+  collections, plus 34-40 ms pauses without one).
+The separate recorder kept every robot state (1000 Hz, longest gap 2 ms). No server fault in
+the 7 min (command success 1.0). Kept: separate recorder (default) and `freeze` (default, a margin
+that costs nothing).
+
 ## 2. Questions, one experiment each
 
 | # | Question | Conditions (robot) | Measured | Sim counterpart |

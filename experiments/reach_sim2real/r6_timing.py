@@ -17,7 +17,17 @@ process (0.4 ms of Python per message, ~40 % of a core). Now `Robot` keeps it se
 decodes it when read, and the run is recorded by a separate process (with every robot state, 1 kHz).
 Third session: does that remove the stalls without the freeze? ``gc_on_in_process`` keeps the
 recorder in the loop's process (robot state at 100 Hz), to separate the two changes. Run the camera
-too (`fr3 camera` in another terminal) for the pivot's load once this is settled.
+too (`fr3 camera` in another terminal) for the pivot's load.
+
+Third session (2026-12-17, `session_r6_20261217_153246`), robot state decoded on read:
+- separate recorder, collector on: one full collection in 2 min (58 ms, 8 s into the first run;
+  none in the second), against one a minute before;
+- separate recorder, frozen: no collection at all (longest 0.03 ms), no stall, lateness 0;
+- recorder in the loop's process, collector on: as before, 2 stalls a minute (83-86 ms
+  collections, plus 34-40 ms pauses without one).
+The separate recorder kept every robot state (1000 Hz, longest gap 2 ms). No server fault in
+the 7 min (command success 1.0). Kept: separate recorder (default) and `freeze` (default, a margin
+that costs nothing).
 
     pixi run -e humble python experiments/reach_sim2real/r6_timing.py --dry-run
     pixi run -e humble python experiments/reach_sim2real/analysis.py --timing $FRANKA_DATA_DIR/reach_sim2real/session_r6_<...>.json
