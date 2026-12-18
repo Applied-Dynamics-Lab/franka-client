@@ -144,6 +144,7 @@ def test_friction_check(tmp_path):
     assert all(s["reached"] > 0.5 for s in check["steps"].values())  # the fake robot reaches its targets
     assert check["tau_f_max"][0] == 0.5 and check["tau_f_max"][1:] == [0.0] * 6
     assert check["qd_r_max"][0] == 0.01
+    assert check["flips_per_s_rest"] == [0.0] * 7  # a push held one way is not hunting
     analysis.friction_report([tmp_path / "r_comp"])  # prints
 
 
@@ -151,3 +152,17 @@ def test_friction_check_without_the_term(tmp_path):
     run_dir, _ = record(tmp_path, Condition("small", steps([0.001], "x", dwell=0.3), tail=0.1), "r_plain")
     check = analysis.friction_check(run_dir)
     assert check["tau_f_max"] is None and 1.0 in check["steps"]
+
+
+def test_hunting_is_flips_at_rest(tmp_path):
+    condition = Condition("comp_small", steps([0.001], "x", dwell=0.5), tail=0.1)
+    ft = FakeTime()
+    robot = FakeRobot(ft)
+    meta = {"task": "reach", "condition": condition.name, "reach": ReachTask(segments=condition.segments, start_q=Q_READY).describe((0, 0, 0.1534))}
+    with ExperimentLogger(LoggingConfig.to_file(str(tmp_path), run_name="r_hunt"), metadata=meta) as logger:
+        run_episode(robot, condition, Run(logger, ft), dry_run=False, **ft.env_kwargs())
+        for k in range(200):  # +-0.3 Nm on j4, flipping every 20 ms: 25 flips/s
+            e = 0.3 if (k // 2) % 2 == 0 else -0.3
+            logger.log_sample("friction_torque", {**{f"effort_{i}": e * (i == 3) for i in range(7)}, **{f"velocity_{i}": 0.0 for i in range(7)}}, timestamp_s=0.01 * k)
+    flips = analysis.friction_check(tmp_path / "r_hunt")["flips_per_s_rest"]
+    assert flips[3] > 10 and max(flips[:3] + flips[4:]) == 0

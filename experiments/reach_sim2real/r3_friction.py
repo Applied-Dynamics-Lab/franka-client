@@ -8,12 +8,17 @@ Both from Q_READY and, once `START_LOW` is set, from a second posture (lower, as
 joint torques held at rest (robot_state) bound the breakaway friction per joint; the per-joint
 identification is `friction_id.py`.
 
-With the compensation on the server (franka-server feat/pivot-sim2real, `friction.*`), run
-`--only comp_*`: same programmes, term on, with the identified values
-(`configs/controllers/osc/friction.yaml`, from `friction_id.py`); the term is recorded
-(`friction_torque` stream: effort = torque added, velocity = its joint velocity reference).
+Then the server's friction compensation (franka-server feat/pivot-sim2real, `friction.*`) on the
+same programmes, with the identified values (`configs/controllers/osc/friction.yaml`, from
+`friction_id.py`), stepping up: scale 0 (the term computed and recorded, nothing added), 0.3, 0.7.
+The term is recorded (`friction_torque` stream: effort = torque added, velocity = its joint
+velocity reference); after each such run the study stops if it flips sign at rest (hunting,
+`common.HUNTING_FLIPS_PER_S`). Everything in one session (~8 min), so the baseline and the
+compensated runs see the same joint temperatures.
 
-    pixi run -e humble python experiments/reach_sim2real/r3_friction.py [--only approach_ready]
+    pixi run -e humble python experiments/reach_sim2real/r3_friction.py           # all, in order
+    pixi run -e humble python experiments/reach_sim2real/analysis.py --friction $FRANKA_DATA_DIR/reach_sim2real/session_r3_<stamp>.json
+    pixi run -e humble python experiments/reach_sim2real/analysis.py $FRANKA_DATA_DIR/reach_sim2real/session_r3_<stamp>.json
 """
 
 from common import Condition, friction_compensation, parse_args, run_study
@@ -27,21 +32,20 @@ SMALL = steps([0.0005, 0.001, 0.002, 0.005], "xyz", dwell=1.0)
 # the table: its height is not measured yet). None: the *_low conditions are skipped.
 START_LOW = None  # e.g. (0.45, 0.0, table_top_z + 0.12)
 REPETITIONS = 2
-# friction compensation (server, identified values); the comp* conditions need the server branch.
-# Staged: scale 0 (the term computed and recorded, nothing added), 0.3, then 0.7.
+# friction compensation (server, identified values), stepping up; needs the server branch
 COMPENSATION = friction_compensation(scale=0.7)
-CONDITIONS = [
-    Condition("approach_ready", APPROACH, repetitions=REPETITIONS),
+CONDITIONS = [  # run in this order
     Condition("small_ready", SMALL, repetitions=REPETITIONS),
-    Condition("approach_low", APPROACH, start_tip=START_LOW, repetitions=REPETITIONS),
+    Condition("approach_ready", APPROACH, repetitions=REPETITIONS),
     Condition("small_low", SMALL, start_tip=START_LOW, repetitions=REPETITIONS),
+    Condition("approach_low", APPROACH, start_tip=START_LOW, repetitions=REPETITIONS),
     Condition("comp0_small_ready", SMALL, osc=friction_compensation(scale=0.0), repetitions=1),
     Condition("comp03_small_ready", SMALL, osc=friction_compensation(scale=0.3), repetitions=REPETITIONS),
     Condition("comp_small_ready", SMALL, osc=COMPENSATION, repetitions=REPETITIONS),
     Condition("comp_approach_ready", APPROACH, osc=COMPENSATION, repetitions=REPETITIONS),
 ]
-# comp* only with --only; *_low only once START_LOW is set
-DEFAULT = [c.name for c in CONDITIONS if not c.name.startswith("comp") and (START_LOW or not c.name.endswith("_low"))]
+# all of them; *_low only once START_LOW is set
+DEFAULT = [c.name for c in CONDITIONS if START_LOW or not c.name.endswith("_low")]
 NOTES = "R3 friction: approaches from both sides and small steps, two postures"
 
 if __name__ == "__main__":

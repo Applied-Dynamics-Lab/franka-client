@@ -321,14 +321,16 @@ def timing_report(paths) -> None:
             print(f"    stall at {st['t']:6.2f} s: {st['period_ms']:5.0f} ms, gc around it {st['gc_ms']:6.1f} ms (generation {st['gc_gen']})")
 
 
-def friction_check(run_dir, rest_s: float = 0.3) -> dict:
+def friction_check(run_dir, rest_s: float = 0.3, flip_nm: float = 0.05) -> dict:
     """The friction compensation in a run (R3 stages): how far each step got, and the term the server
     added (``friction_torque`` stream: effort = torque added, velocity = its joint velocity reference).
 
     - ``steps``: per step size (mm), the median final error (mm) and the median fraction reached;
     - ``tau_f_max``: per joint, the largest |torque| added (Nm); ``tau_f_rest``: the mean |torque| over
       the last `rest_s` of every segment (on target: should fade to ~0 inside the deadband);
-      ``qd_r_max``: the largest |joint velocity reference| (rad/s); None without the stream.
+      ``qd_r_max``: the largest |joint velocity reference| (rad/s); ``flips_per_s_rest``: per joint,
+      sign changes of the torque per second at rest (above `flip_nm`): the compensation hunting
+      around the target (a push held one way outside the deadband does not flip); None without the stream.
     """
     run = load(run_dir)
     metrics = reach_metrics(run["streams"], run["meta"]).get("segments", [])
@@ -345,6 +347,7 @@ def friction_check(run_dir, rest_s: float = 0.3) -> dict:
         "tau_f_max": None,
         "tau_f_rest": None,
         "qd_r_max": None,
+        "flips_per_s_rest": None,
     }
     ft = run["streams"].get("friction_torque")
     if ft is not None and "effort_0" in ft:
@@ -359,6 +362,14 @@ def friction_check(run_dir, rest_s: float = 0.3) -> dict:
         out["tau_f_max"] = np.round(np.abs(effort).max(axis=0), 3).tolist()
         out["tau_f_rest"] = np.round(np.abs(effort[rest]).mean(axis=0), 3).tolist() if rest.any() else None
         out["qd_r_max"] = np.round(np.abs(velocity).max(axis=0), 3).tolist()
+        if rest.any():
+            dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.0
+            flips = []
+            for j in range(7):
+                sign = np.sign(effort[rest, j]) * (np.abs(effort[rest, j]) > flip_nm)
+                sign = sign[sign != 0]
+                flips.append(int(np.sum(sign[1:] != sign[:-1])))
+            out["flips_per_s_rest"] = np.round(np.array(flips) / max(rest.sum() * dt, 1e-9), 2).tolist()
     return out
 
 
@@ -379,6 +390,7 @@ def friction_report(paths) -> None:
             print(f"  friction torque max |Nm|      {check['tau_f_max']}")
             print(f"  friction torque at rest |Nm|  {check['tau_f_rest']}")
             print(f"  velocity reference max rad/s  {check['qd_r_max']}")
+            print(f"  sign flips at rest per s      {check['flips_per_s_rest']}")
 
 
 # -- comparisons --------------------------------------------------------------------------------------

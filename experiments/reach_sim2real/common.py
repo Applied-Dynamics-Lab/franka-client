@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from analysis import summarize
+import numpy as np
+from analysis import friction_check, summarize
 from arm_client.paths import data_dir
 from arm_client.recording import RecordedTopic
 from fr3_gym import FR3Env, SafetyLimits
@@ -48,6 +49,7 @@ TIP_IN_FLANGE = DEFAULT_TIP_IN_FLANGE  # hand TCP + 5 cm, as the sim
 CONTROLLER_POINT_IN_FLANGE = None  # the Desk EE until the server's ee_offset is the fingertip
 LIMITS = SafetyLimits(max_force=15.0)  # free space: any contact is unexpected
 TIMING_ABORTS = ("loop", "robot state")  # the study goes on after these (R6 is about them)
+HUNTING_FLIPS_PER_S = 2.0  # friction torque changing sign this often at rest: hunting, stop the study
 SERVER_GONE_S = 1.0  # (s) no robot state for this long after an abort: the server is down, stop
 
 # osc_controller parameters read back into every run's metadata (and any friction.* the server has)
@@ -270,6 +272,15 @@ def run_study(name: str, conditions: list[Condition], notes: str, args: argparse
                 session_file.write_text(json.dumps(session, indent=2))
                 print(f"[{condition.name} {rep}] {run.summary()} -> {run.run_dir}")
                 print(f"[{condition.name} {rep}] {summarize(run.run_dir)}")
+                if uses_friction(condition) and not args.dry_run:
+                    check = friction_check(run.run_dir)
+                    print(f"[{condition.name} {rep}] friction: {check}")
+                    flips = check["flips_per_s_rest"] or []
+                    if flips and max(flips) > HUNTING_FLIPS_PER_S:
+                        joint = int(np.argmax(flips)) + 1
+                        raise SystemExit(
+                            f"stopped: the friction compensation flips sign {max(flips):.1f} times/s at rest on j{joint} (hunting?); look at the run before raising the scale"
+                        )
                 if info.get("abort"):
                     print(f"[{condition.name} {rep}] aborted: {info['abort']}")
                     if server_gone(robot):
