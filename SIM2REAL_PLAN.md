@@ -347,7 +347,9 @@ camera is modelled in training.
   - `Robot.franka_robot_state`: latest `FrankaRobotState` + arrival time.
   - `experiments/pivot_sim2real/reach.py` (stage 1, `--dry-run` = shadow mode) and `analyze.py`
     (loop timing, tracking); runs load in `reach_test.py --compare sim <run>`.
-  - `configs/controllers/osc/pivot.yaml`: osc_controller as the sim's FingertipOSC (ζ 0.7, see file).
+  - `configs/controllers/osc/pivot.yaml`: osc_controller as the sim's FingertipOSC (ζ 0.7, see file);
+    since 2026-12-18 also the joint friction compensation, identified values at scale 1.0
+    (experiments/reach_sim2real/PLAN.md §4), on.
 - 2026-12-11, franka-client `feat/pivot-sim2real`, camera (perception item 1):
   - `arm_client.perception`: `Frame`/`Intrinsics`, sources `RealSenseSource` (`usb`, pyrealsense2
     added to the humble env) and `RosImageSource` (`ros`, compressed or raw + CameraInfo, own node

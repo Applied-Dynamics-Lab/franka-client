@@ -19,7 +19,8 @@ pixi run -e humble python external/adl-python/projects/nonprehensile/deploy/run_
 ```
 
 Needs, on the server: `osc_controller` with `configs/controllers/osc/pivot.yaml`
-(`feedforward.wrench: true` for the force) and the `franka_robot_state_broadcaster`
+(`feedforward.wrench: true` for the force; joint friction compensation on, so the server needs
+franka-server `feat/pivot-sim2real`'s `friction.*`) and the `franka_robot_state_broadcaster`
 (`hw_type:=real`).
 
 ## Interface

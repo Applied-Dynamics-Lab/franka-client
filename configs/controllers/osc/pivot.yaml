@@ -2,7 +2,8 @@
 # Sim2real of the pivot (SIM2REAL_PLAN.md): osc_controller set up as contact_lab's FingertipOSC
 # (Newton ControllerOperationalSpace): inertia-decoupled, Kp 600 1/s^2 on all 6 axes, null space
 # pulled to Q_READY with stiffness 25 1/s^2, damping 10 1/s.
-# Requires franka-server feat/osc-contact-limit (contact_limit.*, nullspace.posture).
+# Requires franka-server feat/osc-contact-limit (contact_limit.*, nullspace.posture) and
+# feat/pivot-sim2real (friction.*): a server without them refuses the whole file.
 # Pushed at runtime by the client (ParametersClient.load_param_config), except collision.*
 # (applied on configure only).
 
@@ -54,6 +55,17 @@ contact_limit.enabled: true
 contact_limit.max_force: 25.0
 contact_limit.gain: 20.0
 contact_limit.filter: 0.1
+
+# -- Joint friction compensation (server, tau_f on qd_r = J+ (v_target + gain * task error)) --
+# Identified by experiments/reach_sim2real/friction_id.py, session 20261217_144849
+# (analysis/friction_id.ipynb): fit of the commanded torque tau_J_d over 0.05-0.2 rad/s, Coulomb =
+# intercept, viscous = slope where positive (negative slopes on j4-j6 set to 0). Scale 1.0: beat 0.7
+# with no hunting (R3, session_r3_20261218_154852; reach_sim2real/PLAN.md §4). The sim has no joint
+# friction: with this on, what is left is the friction the policy meets.
+friction.enabled: true
+friction.coulomb: [1.045, 0.960, 0.939, 1.860, 0.853, 0.771, 0.527]  # (Nm)
+friction.viscous: [1.594, 1.257, 1.803, 0.0, 0.0, 0.0, 0.182]  # (Nm s/rad)
+friction.scale: 1.0
 
 # -- EMA Filters (1.0: no filtering, as the sim) --
 filter.joint_velocity: 1.0

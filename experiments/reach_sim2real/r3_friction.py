@@ -8,10 +8,10 @@ Both from Q_READY and, once `START_LOW` is set, from a second posture (lower, as
 joint torques held at rest (robot_state) bound the breakaway friction per joint; the per-joint
 identification is `friction_id.py`.
 
-Then the server's friction compensation (franka-server feat/pivot-sim2real, `friction.*`) on the
-same programmes, with the identified values (`configs/controllers/osc/friction.yaml`, from
-`friction_id.py`), stepping up: scale 0 (the term computed and recorded, nothing added), 0.3, 0.7,
-1.0 (the full identified friction; 0.7 is the setting kept, 1.0 is the test of going further).
+The server's friction compensation (franka-server feat/pivot-sim2real, `friction.*`, identified
+values from `friction_id.py`) is on in pivot.yaml (scale 1.0) since 2026-12-18; the uncompensated
+conditions switch it off. The comp* conditions step it up on the same programmes: scale 0 (the term
+computed and recorded, nothing added), 0.3, 0.7, 1.0 (the setting kept, R3 2026-12-18).
 The term is recorded (`friction_torque` stream: effort = torque added, velocity = its joint
 velocity reference); after each such run the study stops if it flips sign at rest (hunting,
 `common.HUNTING_FLIPS_PER_S`). Everything in one session (~8 min), so the baseline and the
@@ -22,7 +22,7 @@ compensated runs see the same joint temperatures.
     pixi run -e humble python experiments/reach_sim2real/analysis.py $FRANKA_DATA_DIR/reach_sim2real/session_r3_<stamp>.json
 """
 
-from common import Condition, friction_compensation, parse_args, run_study
+from common import NO_FRICTION, Condition, friction_compensation, parse_args, run_study
 from fr3_gym.tasks import approaches, steps
 
 # --- Parameters ---------------------------------------------------------------------------------
@@ -33,13 +33,13 @@ SMALL = steps([0.0005, 0.001, 0.002, 0.005], "xyz", dwell=1.0)
 # the table: its height is not measured yet). None: the *_low conditions are skipped.
 START_LOW = None  # e.g. (0.45, 0.0, table_top_z + 0.12)
 REPETITIONS = 2
-# friction compensation (server, identified values), stepping up; needs the server branch
+# friction compensation (server, identified values), stepping up; off in the first four
 COMPENSATION = friction_compensation(scale=0.7)
 CONDITIONS = [  # run in this order
-    Condition("small_ready", SMALL, repetitions=REPETITIONS),
-    Condition("approach_ready", APPROACH, repetitions=REPETITIONS),
-    Condition("small_low", SMALL, start_tip=START_LOW, repetitions=REPETITIONS),
-    Condition("approach_low", APPROACH, start_tip=START_LOW, repetitions=REPETITIONS),
+    Condition("small_ready", SMALL, osc=NO_FRICTION, repetitions=REPETITIONS),
+    Condition("approach_ready", APPROACH, osc=NO_FRICTION, repetitions=REPETITIONS),
+    Condition("small_low", SMALL, osc=NO_FRICTION, start_tip=START_LOW, repetitions=REPETITIONS),
+    Condition("approach_low", APPROACH, osc=NO_FRICTION, start_tip=START_LOW, repetitions=REPETITIONS),
     Condition("comp0_small_ready", SMALL, osc=friction_compensation(scale=0.0), repetitions=1),
     Condition("comp03_small_ready", SMALL, osc=friction_compensation(scale=0.3), repetitions=REPETITIONS),
     Condition("comp_small_ready", SMALL, osc=COMPENSATION, repetitions=REPETITIONS),

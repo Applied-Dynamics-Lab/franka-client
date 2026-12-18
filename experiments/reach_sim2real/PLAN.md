@@ -115,7 +115,7 @@ models and randomization ranges for training (joint friction, delay, ζ).
   and colcon build pass; not loaded on a robot yet. Needs a server deploy, so it waits for the
   mini-PC (do not modify it while others use it). `friction_id.py` gives its `coulomb`; R1/R3
   rerun with it on (`comp_*`) are its validation; robot checklist in the plan's §5.5.
-  Client side ready (2026-12-18): identified values in `configs/controllers/osc/friction.yaml`
+  Client side ready (2026-12-18): identified values in `configs/controllers/osc/friction.yaml` (since merged into `pivot.yaml`)
   (session 20261217_144849, commanded torque: Coulomb 0.53-1.86 Nm, viscous where positive; off),
   separate from `pivot.yaml` because a server without `friction.*` refuses the whole file;
   `common.friction_compensation(scale)` turns it on for a condition (R3 `COMPENSATION`, scale 0.7),
@@ -134,7 +134,8 @@ models and randomization ranges for training (joint friction, delay, ζ).
   mm final error 0.32/0.42/0.49/0.47 mm (0.7: 0.34/0.50/0.70/1.06; off 1.5/1.4/1.5/1.8), along-axis
   38/50/80/100 % (0.7: 25/44/65/80 %); rise 71 ms (0.7 83, off 131); approaches final error 1.05 mm
   (0.7 2.6, off 7.1), deadband x 1.55 / y 1.51 / z 0.27 mm (0.7: 2.2/4.0/0.25); term at rest lower
-  (j4 0.2 Nm vs 0.4). No hunting (flips at rest as at 0.7). **Default scale now 1.0** (`friction.yaml`);
+  (j4 0.2 Nm vs 0.4). No hunting (flips at rest as at 0.7). **Default scale now 1.0**, and since then in `pivot.yaml`, on (friction.yaml removed): every run of
+  the study and the pivot runs compensate; R3's uncompensated conditions switch it off (`NO_FRICTION`);
   hunting stop raised to 5 flips/s (the step reversals alone reach ~2/s).
 - Timing fixes from R6 (client side).
 
@@ -176,7 +177,7 @@ All from franka-client, `pixi run -e humble python experiments/reach_sim2real/<s
 1. `r6_timing.py --dry-run` (6 min, nothing moves): stalls with the collector on / frozen / off;
    `analysis.py --timing <session>`. Then use the winning `gc_during_episode` in `common.py` (and
    in run_fr3.py) for every later run.
-2. `friction_id.py` (~13 min): the friction per joint → `configs/controllers/osc/friction.yaml`
+2. `friction_id.py` (~13 min): the friction per joint → `friction.*` in `configs/controllers/osc/pivot.yaml`
    (done, 2026-12-17) and the sim's friction variant.
 3. `r1_baseline.py` (5 × 22 s), `r3_friction.py` (approaches, small steps), `r2_steps.py`
    (ζ 0.7 then 1.0: listen for the buzz), `r4_speed.py`.

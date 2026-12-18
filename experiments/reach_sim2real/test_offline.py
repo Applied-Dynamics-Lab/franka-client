@@ -85,41 +85,22 @@ def test_friction_sweep_profile_and_half_difference():
     assert len(grid) > 10 and np.allclose(half, 0.8, atol=2e-3)  # bins: gravity does not cancel exactly
 
 
-def test_friction_compensation_overrides():
+def test_friction_compensation_in_the_preset():
     import r3_friction
-    from common import FRICTION_PRESET, Condition, friction_compensation, uses_friction
+    import yaml
+    from common import NO_FRICTION, OSC_PRESET, Condition, friction_compensation, uses_friction
 
+    preset = yaml.safe_load(OSC_PRESET.read_text())
+    assert preset["friction.enabled"] is True and preset["friction.scale"] == 1.0  # on, every reload
+    assert len(preset["friction.coulomb"]) == 7 and all(c > 0 for c in preset["friction.coulomb"])
+    assert all(v >= 0 for v in preset["friction.viscous"])  # the server refuses negative values
     comp = friction_compensation(scale=0.5)
-    assert comp["friction.enabled"] is True and comp["friction.scale"] == 0.5
-    assert len(comp["friction.coulomb"]) == 7 and all(c > 0 for c in comp["friction.coulomb"])
-    assert all(v >= 0 for v in comp["friction.viscous"])  # the server refuses negative values
-    assert "friction.enabled: false" in FRICTION_PRESET.read_text()  # off unless a condition asks
-    assert uses_friction(Condition("x", [], osc=comp)) and not uses_friction(Condition("y", []))
-    assert r3_friction.COMPENSATION["friction.coulomb"] == comp["friction.coulomb"]
-
-
-def test_the_preset_reload_switches_the_compensation_off():
-    from common import OSC_PRESET, load_preset
-
-    class Client:
-        def __init__(self, names):
-            self.names, self.calls = names, []
-
-        def load_param_config(self, path):
-            self.calls.append(("load", path))
-
-        def list_parameters(self):
-            return self.names
-
-        def set_parameters(self, params):
-            self.calls.append(("set", params))
-
-    with_friction = Client(["gains.k_pos_x", "friction.enabled"])
-    load_preset(with_friction)
-    assert with_friction.calls == [("load", OSC_PRESET), ("set", [("friction.enabled", False)])]
-    without = Client(["gains.k_pos_x"])  # the server without the compensation
-    load_preset(without)
-    assert without.calls == [("load", OSC_PRESET)]
+    assert comp == {"friction.enabled": True, "friction.scale": 0.5}
+    assert uses_friction(Condition("x", [], osc=comp)) and uses_friction(Condition("y", []))
+    assert not uses_friction(Condition("z", [], osc=NO_FRICTION))
+    by_name = {c.name: c for c in r3_friction.CONDITIONS}
+    assert not uses_friction(by_name["small_ready"]) and not uses_friction(by_name["approach_ready"])
+    assert by_name["comp_small_ready"].osc["friction.scale"] == 0.7
 
 
 def test_friction_check(tmp_path):

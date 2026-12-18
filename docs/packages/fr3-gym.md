@@ -17,7 +17,8 @@ at 10 to 100 Hz, on `osc_controller`. The fingertip orientation is held.
 
 - **Server**: `osc_controller` and the `franka_robot_state_broadcaster` (server started with
   `hw_type:=real`). For a force action, `osc_controller` with `feedforward.wrench: true` (preset
-  `configs/controllers/osc/pivot.yaml`).
+  `configs/controllers/osc/pivot.yaml`, which also turns on the joint friction compensation: the
+  server needs franka-server `feat/pivot-sim2real`, otherwise it refuses the whole file).
 - **Client**: the `humble` environment ([Getting Started](../getting-started.md), step 4) and your
   data folder, `FRANKA_DATA_DIR` (step 5): episodes are recorded there.
 - **Camera** (tasks that observe the block): the RealSense on the client, calibrated

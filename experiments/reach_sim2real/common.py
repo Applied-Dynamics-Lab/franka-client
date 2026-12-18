@@ -43,7 +43,6 @@ DATA_DIR = data_dir("reach_sim2real", fallback=HERE / "data")
 
 CONTROLLER = "osc_controller"
 OSC_PRESET = REPO / "configs" / "controllers" / "osc" / "pivot.yaml"  # contact_lab's FingertipOSC
-FRICTION_PRESET = REPO / "configs" / "controllers" / "osc" / "friction.yaml"  # identified, friction_id.py
 FRICTION_TOPIC = "/fr3/osc/friction_torque"  # the compensation (effort) and its velocity reference (velocity)
 TIP_IN_FLANGE = DEFAULT_TIP_IN_FLANGE  # hand TCP + 5 cm, as the sim
 CONTROLLER_POINT_IN_FLANGE = None  # the Desk EE until the server's ee_offset is the fingertip
@@ -115,28 +114,26 @@ def parse_args(description: str) -> argparse.Namespace:
     return ap.parse_args()
 
 
-def friction_compensation(scale: float | None = None) -> dict:
-    """``osc`` overrides that switch the server's friction compensation on with the identified values
-    (`FRICTION_PRESET`); `scale`: the fraction compensated, default the preset's."""
-    import yaml
+# ``osc`` overrides: the run without the friction compensation (on in `OSC_PRESET`)
+NO_FRICTION = {"friction.enabled": False}
 
-    params = yaml.safe_load(FRICTION_PRESET.read_text())
-    params["friction.enabled"] = True
+
+def friction_compensation(scale: float | None = None) -> dict:
+    """``osc`` overrides: the friction compensation on, at `scale` (default: `OSC_PRESET`'s)."""
+    params = {"friction.enabled": True}
     if scale is not None:
         params["friction.scale"] = float(scale)
     return params
 
 
 def uses_friction(condition: Condition) -> bool:
-    return any(k.startswith("friction.") for k in condition.osc)
+    """Whether the compensation is on in this condition (`OSC_PRESET` has it on)."""
+    return bool(condition.osc.get("friction.enabled", True))
 
 
 def load_preset(client) -> None:
-    """The study's controller settings: `OSC_PRESET`, and the friction compensation off if the server
-    has it (the preset does not mention it: reloading it would leave a previous condition's on)."""
+    """The study's controller settings, friction compensation included: `OSC_PRESET`."""
     client.load_param_config(OSC_PRESET)
-    if "friction.enabled" in set(client.list_parameters()):
-        client.set_parameters([("friction.enabled", False)])
 
 
 def osc_settings(robot) -> dict:
@@ -227,10 +224,9 @@ def run_study(name: str, conditions: list[Condition], notes: str, args: argparse
         listing = ", ".join(f"{c.name} x{reps[c.name]}" for c in chosen)
         input(f"{name}: {listing} (~{total / 60:.1f} min of programme, plus moves to the start). Joint move to Q_READY first. Enter to start, Ctrl-C to cancel. ")
     client = robot.osc_controller_parameters_client
-    if not args.dry_run and any(uses_friction(c) for c in chosen):
-        if "friction.enabled" not in set(client.list_parameters()):
-            robot.shutdown()
-            raise SystemExit("friction compensation conditions need the server's friction.* parameters (franka-server feat/pivot-sim2real): not on the running osc_controller")
+    if not args.dry_run and "friction.enabled" not in set(client.list_parameters()):
+        robot.shutdown()
+        raise SystemExit(f"{OSC_PRESET.name} needs the server's friction.* parameters (franka-server feat/pivot-sim2real): not on the running osc_controller")
     try:
         for condition in chosen:
             if not args.dry_run:
@@ -266,7 +262,7 @@ def run_study(name: str, conditions: list[Condition], notes: str, args: argparse
                     metadata=metadata,
                     robot_state=condition.record_robot_state,
                     process=condition.recorder == "process",
-                    extra_topics=[RecordedTopic(FRICTION_TOPIC, JointState, "friction_torque")] if uses_friction(condition) else None,
+                    extra_topics=[RecordedTopic(FRICTION_TOPIC, JointState, "friction_torque")],
                 )
                 with record as run:
                     info = run_episode(robot, condition, run, args.dry_run)
