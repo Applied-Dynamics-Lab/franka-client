@@ -108,7 +108,9 @@ def wait_for_server(robot, reason: str) -> None:
     robot.reset_targets()
     print(f"\n*** SERVER DOWN ({reason}). The current test stopped; it will be redone from the start.")
     while True:
-        input("Restart the server (check the arm and its surroundings), then press Enter to redo the test, Ctrl-C to stop. ")
+        input(
+            "Restart the server (check the arm and its surroundings), then press Enter to redo the test, Ctrl-C to stop. "
+        )
         deadline = time.monotonic() + SERVER_BACK_TIMEOUT
         while state_age(robot) > SERVER_GONE_S and time.monotonic() < deadline:
             time.sleep(0.1)
@@ -175,7 +177,9 @@ def run_sweeps(args) -> Path:
         lo_q[j] -= a
         hi_q[j] += a
         bad = kin.limit_violations(lo_q, 0.05) + kin.limit_violations(hi_q, 0.05)
-        status = "ok" if low >= MIN_TIP_Z and not bad else f"SKIPPED ({'tip below MIN_TIP_Z' if low < MIN_TIP_Z else bad})"
+        status = (
+            "ok" if low >= MIN_TIP_Z and not bad else f"SKIPPED ({'tip below MIN_TIP_Z' if low < MIN_TIP_Z else bad})"
+        )
         print(f"joint {j + 1}: +-{a:.2f} rad, fingertip z {low:.3f}..{high:.3f} m  {status}")
         if status == "ok":
             plans.append(j)
@@ -203,7 +207,15 @@ def run_sweeps(args) -> Path:
             joint_accelerations=np.full_like(positions, np.nan),
         )
         run_name = f"{NAME}_j{j + 1}_{v:g}_{stamp}"
-        meta = {"experiment": NAME, "joint": j, "speed": v, "amplitude": AMPLITUDE[j], "q0": Q_READY.tolist(), "cycles": CYCLES, "ramp": RAMP}
+        meta = {
+            "experiment": NAME,
+            "joint": j,
+            "speed": v,
+            "amplitude": AMPLITUDE[j],
+            "q0": Q_READY.tolist(),
+            "cycles": CYCLES,
+            "ramp": RAMP,
+        }
         recording = guarded(  # reads the active controller from the server
             robot,
             "start the recording",
@@ -212,7 +224,9 @@ def run_sweeps(args) -> Path:
         try:
             with recording as run:
                 run.log("event", {"label": "sweep"})
-                guarded(robot, f"sweep j{j + 1} {v:g} rad/s", lambda: robot.follow_joint_trajectory(traj, blocking=True))
+                guarded(
+                    robot, f"sweep j{j + 1} {v:g} rad/s", lambda: robot.follow_joint_trajectory(traj, blocking=True)
+                )
         except ServerDown:
             if recording.run_dir is not None:
                 session["incomplete"].append(recording.run_dir.name)

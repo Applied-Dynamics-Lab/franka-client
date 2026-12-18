@@ -51,7 +51,9 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="shadow mode: read and log, command nothing")
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask before moving")
     parser.add_argument("-n", "--repetitions", type=int, default=REPETITIONS)
-    parser.add_argument("--camera", action="store_true", help="log the block (configs/perception/*.yaml, calibrated extrinsics)")
+    parser.add_argument(
+        "--camera", action="store_true", help="log the block (configs/perception/*.yaml, calibrated extrinsics)"
+    )
     args = parser.parse_args()
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -87,7 +89,9 @@ def main() -> None:
             robot.osc_controller_parameters_client.load_param_config(REPO / OSC_PRESET)
         for rep in range(args.repetitions):
             run_name = f"{NAME}_{rep}_{stamp}"
-            with robot.record(run_name, output_dir=DATA_DIR, notes=NOTES, metadata={**params, "repetition": rep}, robot_state=True) as run:
+            with robot.record(
+                run_name, output_dir=DATA_DIR, notes=NOTES, metadata={**params, "repetition": rep}, robot_state=True
+            ) as run:
                 if camera is not None:
                     from arm_client.perception.camera import sample_logger
 

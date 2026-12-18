@@ -16,8 +16,7 @@ in `~/.bashrc` (or `~/.zshrc`):
 export FRANKA_DATA_DIR="/your/data/dir/path"
 ```
 
-Open a new terminal (or `source ~/.bashrc`) for it to apply. The recorders write there (`robot.record`,
-`fr3 record`, the experiments, `run_fr3.py`), the viewer searches this folder for runs, and
+Open a new terminal (or `source ~/.bashrc`) for it to apply. The viewer searches this folder for runs, and
 relative paths given to it are taken from there. Without it, the viewer searches franka-client's `experiments/`
 and `data/`.
 
@@ -26,7 +25,10 @@ and `data/`.
 From the franka-client repository:
 
 ```bash
+# via pixi tasks
 pixi run -e humble viz
+# Or via cli
+fr3-viz serve  # in the pixi shell
 ```
 
 Then open [http://localhost:8000](http://localhost:8000) and click a run's name to replay it. The first opening of
@@ -83,9 +85,7 @@ The tabs depend on what the run logged:
 
 ## Debugging a policy
 
-1. Record the episode. Every recorder writes to your data folder: `run_fr3.py` to
-   `$FRANKA_DATA_DIR/nonprehensile/fr3/`, the experiments to `$FRANKA_DATA_DIR/<experiment>/`,
-   `robot.record` and `fr3 record` to `$FRANKA_DATA_DIR/runs/`. The viewer lists them all.
+1. Record the episode (`run_fr3.py` records every run) and start the viewer on the folder holding it.
 2. Open the run: the outcome and the abort reason, if any, are on the index and in Events.
 3. Play it at `0.25x` with the 3D view: the fingertip (green) against its target (red), the commanded force
    (orange arrow), the block.

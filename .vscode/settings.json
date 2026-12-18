@@ -136,7 +136,7 @@
     "ros.distro": "humble",
     // Spell Right
     "spellright.language": [
-        "en_CA"
+        "en-GB-10-1."
     ],
     "spellright.documentTypes": [
         "markdown",
@@ -161,8 +161,8 @@
     "python-envs.pythonProjects": [
         {
             "path": ".",
-            "envManager": "ms-python.python:system",
-            "packageManager": "ms-python.python:pip"
+            "envManager": "renan-r-santos.pixi-code:pixi",
+            "packageManager": "renan-r-santos.pixi-code:pixi"
         }
     ]
 }
