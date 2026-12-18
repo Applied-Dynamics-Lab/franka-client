@@ -1,0 +1,14 @@
+# controller: OSC Controller
+# Joint friction compensation of the FR3 (franka-server feat/pivot-sim2real, friction.*), identified by
+# experiments/reach_sim2real/friction_id.py, session 20261217_144849 (analysis/friction_id.ipynb):
+# fit of the commanded torque tau_J_d over 0.05-0.2 rad/s, Coulomb = intercept, viscous = slope where
+# positive (negative slopes on j4-j6 set to 0: they would remove compensation as a joint speeds up).
+#
+# Not in pivot.yaml: a server without these parameters refuses the whole file. Load on top of the
+# preset where the compensation is wanted (reach study: common.friction_compensation()); off here,
+# switched on by the caller.
+
+friction.enabled: false
+friction.coulomb: [1.045, 0.960, 0.939, 1.860, 0.853, 0.771, 0.527]  # (Nm)
+friction.viscous: [1.594, 1.257, 1.803, 0.0, 0.0, 0.0, 0.182]  # (Nm s/rad)
+friction.scale: 0.7  # fraction compensated: below 1 on purpose (overcompensation hunts)

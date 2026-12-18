@@ -276,11 +276,12 @@ def test_the_robot_config_sets_what_record_records(node, tmp_path):
 
     run = robot.record("trial", output_dir=tmp_path)
     assert isinstance(run, ProcessRecording)
-    assert run.metadata["topic_rates_hz"] == {"joint_states": 200.0, "ee_pose": 200.0, "ee_wrench": 200.0,
-                                              "target_pose": 200.0, "robot_state": 200.0}
+    assert run.metadata["topic_rates_hz"] == {"joint_states": 200.0, "ee_pose": 200.0, "ee_wrench": 200.0, "target_pose": 200.0, "robot_state": 200.0}
     # an argument overrides the config for that run
     override = robot.record("trial", output_dir=tmp_path, rate_hz=50.0, robot_state=False, process=False)
-    assert isinstance(override, Recording) and override.metadata["topic_rates_hz"] == {
-        "joint_states": 50.0, "ee_pose": 50.0, "ee_wrench": 50.0, "target_pose": 50.0}
+    assert isinstance(override, Recording) and override.metadata["topic_rates_hz"] == {"joint_states": 50.0, "ee_pose": 50.0, "ee_wrench": 50.0, "target_pose": 50.0}
+    # extra topics come on top of the defaults
+    extra = robot.record("trial", output_dir=tmp_path, extra_topics=[RecordedTopic("/fr3/osc/friction_torque", JointState, "friction_torque")])
+    assert [t.stream for t in extra.topics][-2:] == ["robot_state", "friction_torque"]
     # the defaults when the config says nothing: 100 Hz, no robot state, separate process
     assert FR3Config().recording == RecordingConfig(rate_hz=100.0, robot_state=False, robot_state_rate_hz="all", process=True)

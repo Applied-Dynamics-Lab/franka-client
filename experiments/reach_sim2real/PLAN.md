@@ -115,6 +115,14 @@ models and randomization ranges for training (joint friction, delay, ζ).
   and colcon build pass; not loaded on a robot yet. Needs a server deploy, so it waits for the
   mini-PC (do not modify it while others use it). `friction_id.py` gives its `coulomb`; R1/R3
   rerun with it on (`comp_*`) are its validation; robot checklist in the plan's §5.5.
+  Client side ready (2026-12-18): identified values in `configs/controllers/osc/friction.yaml`
+  (session 20261217_144849, commanded torque: Coulomb 0.53-1.86 Nm, viscous where positive; off),
+  separate from `pivot.yaml` because a server without `friction.*` refuses the whole file;
+  `common.friction_compensation(scale)` turns it on for a condition (R3 `COMPENSATION`, scale 0.7),
+  the run then records `/fr3/osc/friction_torque` (`friction_torque` stream); every preset reload
+  switches it off again (`load_preset`); a `comp_*` condition on a server without it stops at once.
+  Staged test once deployed: scale 0 (signals only: `qd_r` during a reach, zero at rest), 0.3
+  (hold, small steps: no hunting), 0.7 (`comp_*` vs the same programmes without).
 - Timing fixes from R6 (client side).
 
 ## 5. Decisions (2026-12-16, user)
@@ -155,8 +163,8 @@ All from franka-client, `pixi run -e humble python experiments/reach_sim2real/<s
 1. `r6_timing.py --dry-run` (6 min, nothing moves): stalls with the collector on / frozen / off;
    `analysis.py --timing <session>`. Then use the winning `gc_during_episode` in `common.py` (and
    in run_fr3.py) for every later run.
-2. `friction_id.py` (~13 min): the friction per joint → fill `COMPENSATION` (R3) and the sim's
-   friction variant.
+2. `friction_id.py` (~13 min): the friction per joint → `configs/controllers/osc/friction.yaml`
+   (done, 2026-12-17) and the sim's friction variant.
 3. `r1_baseline.py` (5 × 22 s), `r3_friction.py` (approaches, small steps), `r2_steps.py`
    (ζ 0.7 then 1.0: listen for the buzz), `r4_speed.py`.
 4. Sim counterparts of each run (adl-python, `isaaclab` env): `reach_counterpart.py <run> --variant ...`,

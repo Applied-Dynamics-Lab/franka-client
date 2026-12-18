@@ -29,10 +29,12 @@ from pathlib import Path
 
 from analysis import summarize
 from arm_client.paths import data_dir
+from arm_client.recording import RecordedTopic
 from fr3_gym import FR3Env, SafetyLimits
 from fr3_gym.state import DEFAULT_TIP_IN_FLANGE
 from fr3_gym.task import Q_READY
 from fr3_gym.tasks import ReachTask, Segment
+from sensor_msgs.msg import JointState
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -40,6 +42,8 @@ DATA_DIR = data_dir("reach_sim2real", fallback=HERE / "data")
 
 CONTROLLER = "osc_controller"
 OSC_PRESET = REPO / "configs" / "controllers" / "osc" / "pivot.yaml"  # contact_lab's FingertipOSC
+FRICTION_PRESET = REPO / "configs" / "controllers" / "osc" / "friction.yaml"  # identified, friction_id.py
+FRICTION_TOPIC = "/fr3/osc/friction_torque"  # the compensation (effort) and its velocity reference (velocity)
 TIP_IN_FLANGE = DEFAULT_TIP_IN_FLANGE  # hand TCP + 5 cm, as the sim
 CONTROLLER_POINT_IN_FLANGE = None  # the Desk EE until the server's ee_offset is the fingertip
 LIMITS = SafetyLimits(max_force=15.0)  # free space: any contact is unexpected
@@ -104,6 +108,30 @@ def parse_args(description: str) -> argparse.Namespace:
     ap.add_argument("--only", action="append", help="only this condition (repeatable)")
     ap.add_argument("--reps", type=int, help="repetitions per condition (default: the script's)")
     return ap.parse_args()
+
+
+def friction_compensation(scale: float | None = None) -> dict:
+    """``osc`` overrides that switch the server's friction compensation on with the identified values
+    (`FRICTION_PRESET`); `scale`: the fraction compensated, default the preset's."""
+    import yaml
+
+    params = yaml.safe_load(FRICTION_PRESET.read_text())
+    params["friction.enabled"] = True
+    if scale is not None:
+        params["friction.scale"] = float(scale)
+    return params
+
+
+def uses_friction(condition: Condition) -> bool:
+    return any(k.startswith("friction.") for k in condition.osc)
+
+
+def load_preset(client) -> None:
+    """The study's controller settings: `OSC_PRESET`, and the friction compensation off if the server
+    has it (the preset does not mention it: reloading it would leave a previous condition's on)."""
+    client.load_param_config(OSC_PRESET)
+    if "friction.enabled" in set(client.list_parameters()):
+        client.set_parameters([("friction.enabled", False)])
 
 
 def osc_settings(robot) -> dict:
@@ -194,10 +222,14 @@ def run_study(name: str, conditions: list[Condition], notes: str, args: argparse
         listing = ", ".join(f"{c.name} x{reps[c.name]}" for c in chosen)
         input(f"{name}: {listing} (~{total / 60:.1f} min of programme, plus moves to the start). Joint move to Q_READY first. Enter to start, Ctrl-C to cancel. ")
     client = robot.osc_controller_parameters_client
+    if not args.dry_run and any(uses_friction(c) for c in chosen):
+        if "friction.enabled" not in set(client.list_parameters()):
+            robot.shutdown()
+            raise SystemExit("friction compensation conditions need the server's friction.* parameters (franka-server feat/pivot-sim2real): not on the running osc_controller")
     try:
         for condition in chosen:
             if not args.dry_run:
-                client.load_param_config(OSC_PRESET)
+                load_preset(client)
                 if condition.osc:
                     client.set_parameters(list(condition.osc.items()))
                     time.sleep(0.2)
@@ -229,6 +261,7 @@ def run_study(name: str, conditions: list[Condition], notes: str, args: argparse
                     metadata=metadata,
                     robot_state=condition.record_robot_state,
                     process=condition.recorder == "process",
+                    extra_topics=[RecordedTopic(FRICTION_TOPIC, JointState, "friction_torque")] if uses_friction(condition) else None,
                 )
                 with record as run:
                     info = run_episode(robot, condition, run, args.dry_run)
@@ -246,7 +279,7 @@ def run_study(name: str, conditions: list[Condition], notes: str, args: argparse
     finally:
         try:
             if not args.dry_run and not server_gone(robot):
-                client.load_param_config(OSC_PRESET)
+                load_preset(client)
         finally:
             try:
                 robot.shutdown()

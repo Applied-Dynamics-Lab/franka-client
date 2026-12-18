@@ -1241,6 +1241,7 @@ class Robot:
         save: bool = True,
         process: bool = FROM_CONFIG,
         robot_state_rate_hz: float | None | str = FROM_CONFIG,
+        extra_topics: Sequence | None = None,
     ):
         """Record the robot's state to an MCAP run, as a context manager.
 
@@ -1266,6 +1267,7 @@ class Robot:
             metadata: more values for ``metadata.json`` (the experiment's parameters).
             robot_state: also record the full ``FrankaRobotState`` (``robot_state``).
             topics: record these `RecordedTopic`s instead of the defaults.
+            extra_topics: `RecordedTopic`s recorded on top of the defaults (or of ``topics``).
             save: False keeps the samples in memory only (``run.to_dataframes()``; in this
                 process).
             process: record in a separate process (`ProcessRecording`): decoding and writing
@@ -1303,6 +1305,7 @@ class Robot:
                 topics.append(
                     RecordedTopic(self.config.franka_robot_state_topic, FrankaRobotState, "robot_state", rate_hz=robot_state_rate_hz)
                 )
+        topics = list(topics) + list(extra_topics or [])
         context = {
             "joint_names": list(self.config.joint_names),
             "base_frame": self.config.base_frame,
