@@ -120,3 +120,34 @@ def test_the_preset_reload_switches_the_compensation_off():
     without = Client(["gains.k_pos_x"])  # the server without the compensation
     load_preset(without)
     assert without.calls == [("load", OSC_PRESET)]
+
+
+def test_friction_check(tmp_path):
+    condition = Condition("comp_small", steps([0.001, 0.002], "x", dwell=0.3), tail=0.1)
+    ft = FakeTime()
+    robot = FakeRobot(ft)
+    meta = {
+        "task": "reach",
+        "condition": condition.name,
+        "reach": ReachTask(segments=condition.segments, start_q=Q_READY).describe((0, 0, 0.1534)),
+        "osc": {"params": {"friction.enabled": True, "friction.scale": 0.7}},
+    }
+    with ExperimentLogger(LoggingConfig.to_file(str(tmp_path), run_name="r_comp"), metadata=meta) as logger:
+        run = Run(logger, ft)
+        run_episode(robot, condition, run, dry_run=False, **ft.env_kwargs())
+        # the server's term, as recorded from /fr3/osc/friction_torque: a push on j1, none elsewhere
+        for k in range(150):
+            effort = [0.5 if k < 100 else 0.0] + [0.0] * 6
+            logger.log_sample("friction_torque", {**{f"effort_{i}": e for i, e in enumerate(effort)}, **{f"velocity_{i}": 0.01 * (i == 0) for i in range(7)}}, timestamp_s=0.01 * k)
+    check = analysis.friction_check(tmp_path / "r_comp")
+    assert set(check["steps"]) == {1.0, 2.0}
+    assert all(s["reached"] > 0.5 for s in check["steps"].values())  # the fake robot reaches its targets
+    assert check["tau_f_max"][0] == 0.5 and check["tau_f_max"][1:] == [0.0] * 6
+    assert check["qd_r_max"][0] == 0.01
+    analysis.friction_report([tmp_path / "r_comp"])  # prints
+
+
+def test_friction_check_without_the_term(tmp_path):
+    run_dir, _ = record(tmp_path, Condition("small", steps([0.001], "x", dwell=0.3), tail=0.1), "r_plain")
+    check = analysis.friction_check(run_dir)
+    assert check["tau_f_max"] is None and 1.0 in check["steps"]

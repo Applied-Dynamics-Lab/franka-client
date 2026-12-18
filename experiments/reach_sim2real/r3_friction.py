@@ -27,18 +27,21 @@ SMALL = steps([0.0005, 0.001, 0.002, 0.005], "xyz", dwell=1.0)
 # the table: its height is not measured yet). None: the *_low conditions are skipped.
 START_LOW = None  # e.g. (0.45, 0.0, table_top_z + 0.12)
 REPETITIONS = 2
-# friction compensation (server, identified values); the comp_* conditions need the server branch
+# friction compensation (server, identified values); the comp* conditions need the server branch.
+# Staged: scale 0 (the term computed and recorded, nothing added), 0.3, then 0.7.
 COMPENSATION = friction_compensation(scale=0.7)
 CONDITIONS = [
     Condition("approach_ready", APPROACH, repetitions=REPETITIONS),
     Condition("small_ready", SMALL, repetitions=REPETITIONS),
     Condition("approach_low", APPROACH, start_tip=START_LOW, repetitions=REPETITIONS),
     Condition("small_low", SMALL, start_tip=START_LOW, repetitions=REPETITIONS),
-    Condition("comp_approach_ready", APPROACH, osc=COMPENSATION, repetitions=REPETITIONS),
+    Condition("comp0_small_ready", SMALL, osc=friction_compensation(scale=0.0), repetitions=1),
+    Condition("comp03_small_ready", SMALL, osc=friction_compensation(scale=0.3), repetitions=REPETITIONS),
     Condition("comp_small_ready", SMALL, osc=COMPENSATION, repetitions=REPETITIONS),
+    Condition("comp_approach_ready", APPROACH, osc=COMPENSATION, repetitions=REPETITIONS),
 ]
-# comp_* only with --only; *_low only once START_LOW is set
-DEFAULT = [c.name for c in CONDITIONS if not c.name.startswith("comp_") and (START_LOW or not c.name.endswith("_low"))]
+# comp* only with --only; *_low only once START_LOW is set
+DEFAULT = [c.name for c in CONDITIONS if not c.name.startswith("comp") and (START_LOW or not c.name.endswith("_low"))]
 NOTES = "R3 friction: approaches from both sides and small steps, two postures"
 
 if __name__ == "__main__":

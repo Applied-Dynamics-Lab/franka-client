@@ -321,6 +321,66 @@ def timing_report(paths) -> None:
             print(f"    stall at {st['t']:6.2f} s: {st['period_ms']:5.0f} ms, gc around it {st['gc_ms']:6.1f} ms (generation {st['gc_gen']})")
 
 
+def friction_check(run_dir, rest_s: float = 0.3) -> dict:
+    """The friction compensation in a run (R3 stages): how far each step got, and the term the server
+    added (``friction_torque`` stream: effort = torque added, velocity = its joint velocity reference).
+
+    - ``steps``: per step size (mm), the median final error (mm) and the median fraction reached;
+    - ``tau_f_max``: per joint, the largest |torque| added (Nm); ``tau_f_rest``: the mean |torque| over
+      the last `rest_s` of every segment (on target: should fade to ~0 inside the deadband);
+      ``qd_r_max``: the largest |joint velocity reference| (rad/s); None without the stream.
+    """
+    run = load(run_dir)
+    metrics = reach_metrics(run["streams"], run["meta"]).get("segments", [])
+    spans = {s.index: s for s in segments(run)}
+    by_size: dict[float, list] = {}
+    for m in metrics:
+        span = spans.get(m["segment"])
+        if span is None or m["kind"] != "step" or not np.isfinite(m.get("final_error_mm", np.nan)):
+            continue
+        size = round(float(np.linalg.norm(span.offset)) * 1e3, 2)
+        by_size.setdefault(size, []).append(m["final_error_mm"])
+    out = {
+        "steps": {size: {"final_error_mm": float(np.median(e)), "reached": float(np.median([1 - x / size for x in e]))} for size, e in sorted(by_size.items())},
+        "tau_f_max": None,
+        "tau_f_rest": None,
+        "qd_r_max": None,
+    }
+    ft = run["streams"].get("friction_torque")
+    if ft is not None and "effort_0" in ft:
+        ft = ft.sort_values("ts")
+        t = ft["ts"].to_numpy(dtype=float)
+        effort = ft[[f"effort_{i}" for i in range(7)]].to_numpy(dtype=float)
+        velocity = ft[[f"velocity_{i}" for i in range(7)]].to_numpy(dtype=float)
+        rest = np.zeros(len(t), bool)
+        for span in spans.values():
+            end = run["t"][min(span.i1, len(run["t"])) - 1]
+            rest |= (t > end - rest_s) & (t <= end)
+        out["tau_f_max"] = np.round(np.abs(effort).max(axis=0), 3).tolist()
+        out["tau_f_rest"] = np.round(np.abs(effort[rest]).mean(axis=0), 3).tolist() if rest.any() else None
+        out["qd_r_max"] = np.round(np.abs(velocity).max(axis=0), 3).tolist()
+    return out
+
+
+def friction_report(paths) -> None:
+    """`friction_check` of every run, by condition (with the friction settings in effect)."""
+    runs = []
+    for p in paths:
+        runs += session_runs(p) if str(p).endswith(".json") else [Path(p)]
+    for r in runs:
+        meta = json.loads((r / "metadata.json").read_text())
+        params = meta.get("osc", {}).get("params", {})
+        setting = f"friction on, scale {params.get('friction.scale')}" if params.get("friction.enabled") else "friction off"
+        check = friction_check(r)
+        print(f"\n{r.name} ({setting})")
+        for size, s in check["steps"].items():
+            print(f"  step {size:4.1f} mm: final error {s['final_error_mm']:.2f} mm, reached {100 * s['reached']:.0f} %")
+        if check["tau_f_max"] is not None:
+            print(f"  friction torque max |Nm|      {check['tau_f_max']}")
+            print(f"  friction torque at rest |Nm|  {check['tau_f_rest']}")
+            print(f"  velocity reference max rad/s  {check['qd_r_max']}")
+
+
 # -- comparisons --------------------------------------------------------------------------------------
 
 
@@ -401,5 +461,7 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     if sys.argv[1] == "--timing":
         timing_report(sys.argv[2:])
+    elif sys.argv[1] == "--friction":
+        friction_report(sys.argv[2:])
     else:
         report(sys.argv[1:])
