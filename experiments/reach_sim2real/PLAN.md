@@ -125,10 +125,11 @@ models and randomization ranges for training (joint friction, delay, ζ).
   (hold, small steps: no hunting), 0.7 (`comp_*` vs the same programmes without).
   **Result (2026-12-18, `session_r3_20261218_151314`, deployed on the mini-PC):** scale 0 = baseline
   (term computed, nothing added). Median final error on small steps 0.5/1/2/5 mm: off 1.4/1.35/1.43/1.77,
-  0.3: 0.72/0.78/0.95/1.37, 0.7: 0.35/0.48/0.67/1.01 mm; rise ~120 → ~80 ms; approaches' final
+  0.3: 0.72/0.78/0.95/1.37, 0.7: 0.35/0.48/0.67/1.01 mm; fraction of the step made along its axis off 6/13/35/63 %, 0.7 22/42/63/81 %; rise ~120 → ~80 ms; approaches' final
   error 7.1 → 2.6 mm, deadband x 5.8 → 2.1, y 6.9 → 3.9, z 0.87 → 0.31 mm. No hunting: sign flips at
   rest ≤ 1.8/s and the same at 0.3 and 0.7 (structural, not gain driven). Left: ~1 mm on z steps, the
-  term held at rest (j4 0.44 Nm, j5-j7 ~0.2-0.3 Nm) outside the deadband. Keep 0.7.
+  term held at rest (j4 0.44 Nm, j5-j7 ~0.2-0.3 Nm) outside the deadband. Keep 0.7; R3 now ends with
+  scale 1.0 (`comp10_*`) to test going further.
 - Timing fixes from R6 (client side).
 
 ## 5. Decisions (2026-12-16, user)

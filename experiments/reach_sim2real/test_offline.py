@@ -141,7 +141,7 @@ def test_friction_check(tmp_path):
             logger.log_sample("friction_torque", {**{f"effort_{i}": e for i, e in enumerate(effort)}, **{f"velocity_{i}": 0.01 * (i == 0) for i in range(7)}}, timestamp_s=0.01 * k)
     check = analysis.friction_check(tmp_path / "r_comp")
     assert set(check["steps"]) == {1.0, 2.0}
-    assert all(s["reached"] > 0.5 for s in check["steps"].values())  # the fake robot reaches its targets
+    assert all(s["final_error_mm"] < 0.1 for s in check["steps"].values())  # the fake robot is on target
     assert check["tau_f_max"][0] == 0.5 and check["tau_f_max"][1:] == [0.0] * 6
     assert check["qd_r_max"][0] == 0.01
     assert check["flips_per_s_rest"] == [0.0] * 7  # a push held one way is not hunting

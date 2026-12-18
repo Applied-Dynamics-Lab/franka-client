@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 from experiment_logger import load_streams
 from fr3_gym.tasks import reach_metrics
-from fr3_gym.tasks.reach_metrics import _origin, find_segments
+from fr3_gym.tasks.reach_metrics import FINAL_WINDOW, _origin, find_segments
 
 HOLD_WINDOW = 0.3  # [s] end of each hold used for the rest values
 FIT_WINDOW = 0.5  # [s] of each step response fitted
@@ -325,7 +325,9 @@ def friction_check(run_dir, rest_s: float = 0.3, flip_nm: float = 0.05) -> dict:
     """The friction compensation in a run (R3 stages): how far each step got, and the term the server
     added (``friction_torque`` stream: effort = torque added, velocity = its joint velocity reference).
 
-    - ``steps``: per step size (mm), the median final error (mm) and the median fraction reached;
+    - ``steps``: per step size (mm), the median final error (mm; distance to the target, so it includes
+      any offset off the step's axis held from before the step) and the median fraction of the step
+      made along its axis from where the fingertip started (``reached``: 1 = the whole step);
     - ``tau_f_max``: per joint, the largest |torque| added (Nm); ``tau_f_rest``: the mean |torque| over
       the last `rest_s` of every segment (on target: should fade to ~0 inside the deadband);
       ``qd_r_max``: the largest |joint velocity reference| (rad/s); ``flips_per_s_rest``: per joint,
@@ -340,10 +342,13 @@ def friction_check(run_dir, rest_s: float = 0.3, flip_nm: float = 0.05) -> dict:
         span = spans.get(m["segment"])
         if span is None or m["kind"] != "step" or not np.isfinite(m.get("final_error_mm", np.nan)):
             continue
-        size = round(float(np.linalg.norm(span.offset)) * 1e3, 2)
-        by_size.setdefault(size, []).append(m["final_error_mm"])
+        size = float(span.offset[span.axis])
+        t, along = run["t"][span.i0 : span.i1], run["tip"][span.i0 : span.i1, span.axis]
+        final = t >= t[-1] - FINAL_WINDOW
+        reached = float(np.mean(along[final] - along[0]) / size) if abs(size) > 1e-6 else np.nan
+        by_size.setdefault(round(abs(size) * 1e3, 2), []).append((m["final_error_mm"], reached))
     out = {
-        "steps": {size: {"final_error_mm": float(np.median(e)), "reached": float(np.median([1 - x / size for x in e]))} for size, e in sorted(by_size.items())},
+        "steps": {size: {"final_error_mm": float(np.median([e for e, _ in v])), "reached": float(np.nanmedian([r for _, r in v]))} for size, v in sorted(by_size.items())},
         "tau_f_max": None,
         "tau_f_rest": None,
         "qd_r_max": None,

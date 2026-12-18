@@ -10,7 +10,8 @@ identification is `friction_id.py`.
 
 Then the server's friction compensation (franka-server feat/pivot-sim2real, `friction.*`) on the
 same programmes, with the identified values (`configs/controllers/osc/friction.yaml`, from
-`friction_id.py`), stepping up: scale 0 (the term computed and recorded, nothing added), 0.3, 0.7.
+`friction_id.py`), stepping up: scale 0 (the term computed and recorded, nothing added), 0.3, 0.7,
+1.0 (the full identified friction; 0.7 is the setting kept, 1.0 is the test of going further).
 The term is recorded (`friction_torque` stream: effort = torque added, velocity = its joint
 velocity reference); after each such run the study stops if it flips sign at rest (hunting,
 `common.HUNTING_FLIPS_PER_S`). Everything in one session (~8 min), so the baseline and the
@@ -43,6 +44,8 @@ CONDITIONS = [  # run in this order
     Condition("comp03_small_ready", SMALL, osc=friction_compensation(scale=0.3), repetitions=REPETITIONS),
     Condition("comp_small_ready", SMALL, osc=COMPENSATION, repetitions=REPETITIONS),
     Condition("comp_approach_ready", APPROACH, osc=COMPENSATION, repetitions=REPETITIONS),
+    Condition("comp10_small_ready", SMALL, osc=friction_compensation(scale=1.0), repetitions=REPETITIONS),
+    Condition("comp10_approach_ready", APPROACH, osc=friction_compensation(scale=1.0), repetitions=REPETITIONS),
 ]
 # all of them; *_low only once START_LOW is set
 DEFAULT = [c.name for c in CONDITIONS if START_LOW or not c.name.endswith("_low")]
