@@ -28,7 +28,17 @@ from arm_client.planning.ik_pyroki import plan_fr3_joint_trajectory, solve_onlin
 from arm_client.planning.types import CartesianWaypoint, PlannedJointTrajectory
 from arm_client.planning.visualization import visualize_planned_joint_trajectory
 from arm_client.planning.waypoints import generate_linear_waypoints
-from arm_client.robot_config import FR3Config, RobotConfig
+from arm_client.robot_config import FR3Config, RecordingConfig, RobotConfig
+
+
+class _FromConfig:
+    """Default of an argument taken from the robot config (see `Robot.record`)."""
+
+    def __repr__(self) -> str:
+        return "<robot config>"
+
+
+FROM_CONFIG: Any = _FromConfig()
 from arm_client.utils.callback_monitor import CallbackMonitor
 from arm_interfaces.msg import CartesianTrajectory
 
@@ -1223,14 +1233,14 @@ class Robot:
         self,
         name: str | None = None,
         output_dir: str | None = None,
-        rate_hz: float | None = 100.0,
+        rate_hz: float | None = FROM_CONFIG,
         notes: str = "",
         metadata: dict | None = None,
-        robot_state: bool = False,
+        robot_state: bool = FROM_CONFIG,
         topics: Sequence | None = None,
         save: bool = True,
-        process: bool = True,
-        robot_state_rate_hz: float | None | str = "all",
+        process: bool = FROM_CONFIG,
+        robot_state_rate_hz: float | None | str = FROM_CONFIG,
     ):
         """Record the robot's state to an MCAP run, as a context manager.
 
@@ -1242,6 +1252,10 @@ class Robot:
         Streams recorded by default: ``joint_states`` (position, velocity, effort),
         ``ee_pose`` (measured end-effector pose), ``ee_wrench`` (external wrench, base frame) and
         ``target_pose`` (the pose target this client sends). See `arm_client.recording`.
+
+        ``rate_hz``, ``robot_state``, ``robot_state_rate_hz`` and ``process`` default to the robot
+        config's ``recording`` (`RecordingConfig`: 100 Hz, no robot state, separate process); a
+        value given here overrides it for this run.
 
         Args:
             name: run directory name; default ``run_<date>_<time>``. Never overwrites a run.
@@ -1265,6 +1279,15 @@ class Robot:
         """
         from arm_client.recording import ProcessRecording, RecordedTopic, Recording
 
+        defaults = getattr(self.config, "recording", None) or RecordingConfig()
+        if rate_hz is FROM_CONFIG:
+            rate_hz = defaults.rate_hz
+        if robot_state is FROM_CONFIG:
+            robot_state = defaults.robot_state
+        if robot_state_rate_hz is FROM_CONFIG:
+            robot_state_rate_hz = defaults.robot_state_rate_hz
+        if process is FROM_CONFIG:
+            process = defaults.process
         process = process and save
         if robot_state_rate_hz == "all":
             robot_state_rate_hz = None if process else rate_hz

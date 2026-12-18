@@ -46,7 +46,8 @@ CYCLES = 2  # forward-and-back cycles per speed
 RAMP = 0.3  # (s) acceleration ramp at each reversal
 MIN_TIP_Z = 0.25  # (m, base frame) refuse sweeps whose fingertip goes lower (set for your table)
 TIP_IN_TCP = 0.05  # (m) fingertip beyond the hand TCP, along its z
-RATE_HZ = 200.0  # robot_state samples kept per second
+RATE_HZ = 200.0  # (Hz) samples kept per second per stream, the robot state included (the fit is the
+# same at 100, 200 and 1000 Hz, session 20261217_144849; 200 Hz: ~130 MB a session, 1 kHz ~660 MB)
 NOTES = "joint friction identification: constant-velocity sweeps per joint"
 
 HERE = Path(__file__).resolve().parent
@@ -161,7 +162,9 @@ def tip_heights(kin, joint: int, amplitude: float) -> tuple[float, float]:
 def run_sweeps(args) -> Path:
     from arm_client.planning.kinematics import FR3Kinematics
     from arm_client.planning.types import PlannedJointTrajectory
+    from arm_client.recording import RecordingConfig
     from arm_client.robot import Robot
+    from arm_client.robot_config import FR3Config
 
     kin = FR3Kinematics()
     plans = []
@@ -204,7 +207,7 @@ def run_sweeps(args) -> Path:
         recording = guarded(  # reads the active controller from the server
             robot,
             "start the recording",
-            lambda: robot.record(run_name, output_dir=DATA_DIR, notes=NOTES, metadata=meta, robot_state=True, rate_hz=RATE_HZ),
+            lambda: robot.record(run_name, output_dir=DATA_DIR, notes=NOTES, metadata=meta),
         )
         try:
             with recording as run:
@@ -227,7 +230,8 @@ def run_sweeps(args) -> Path:
                 wait_for_server(robot, str(e))
                 print(f"redoing: {label}")
 
-    robot = Robot(namespace="fr3")
+    recording_config = RecordingConfig(rate_hz=RATE_HZ, robot_state=True, robot_state_rate_hz=RATE_HZ)
+    robot = Robot(namespace="fr3", robot_config=FR3Config(recording=recording_config))
     robot.wait_until_ready()
     if not args.yes:
         input(

@@ -46,8 +46,9 @@ from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message
 
 from .paths import data_dir
+from .robot_config import RecordingConfig
 
-__all__ = ["ProcessRecording", "Recording", "RecordedTopic", "flatten_message"]
+__all__ = ["ProcessRecording", "Recording", "RecordedTopic", "RecordingConfig", "flatten_message"]
 
 STOP_TIMEOUT_S = 300.0  # ProcessRecording.stop: the process writes everything before answering
 RUN_RATE = "run"  # RecordedTopic.rate_hz: the recording's rate_hz

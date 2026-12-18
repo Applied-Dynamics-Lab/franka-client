@@ -259,3 +259,28 @@ def test_the_robot_state_is_decoded_when_read():
     robot._callback_robot_state(serialize_message(msg))
     assert robot.franka_robot_state[0] is not first
     np.testing.assert_allclose(robot.external_joint_torques, np.ones(7))
+
+
+def test_the_robot_config_sets_what_record_records(node, tmp_path):
+    from unittest.mock import MagicMock
+
+    from arm_client.recording import RecordingConfig
+    from arm_client.robot import Robot
+    from arm_client.robot_config import FR3Config
+
+    robot = Robot.__new__(Robot)
+    robot.node = node
+    robot.config = FR3Config(recording=RecordingConfig(rate_hz=200.0, robot_state=True, robot_state_rate_hz=200.0))
+    robot.controller_switcher_client = MagicMock()
+    robot._q_current = None
+
+    run = robot.record("trial", output_dir=tmp_path)
+    assert isinstance(run, ProcessRecording)
+    assert run.metadata["topic_rates_hz"] == {"joint_states": 200.0, "ee_pose": 200.0, "ee_wrench": 200.0,
+                                              "target_pose": 200.0, "robot_state": 200.0}
+    # an argument overrides the config for that run
+    override = robot.record("trial", output_dir=tmp_path, rate_hz=50.0, robot_state=False, process=False)
+    assert isinstance(override, Recording) and override.metadata["topic_rates_hz"] == {
+        "joint_states": 50.0, "ee_pose": 50.0, "ee_wrench": 50.0, "target_pose": 50.0}
+    # the defaults when the config says nothing: 100 Hz, no robot state, separate process
+    assert FR3Config().recording == RecordingConfig(rate_hz=100.0, robot_state=False, robot_state_rate_hz="all", process=True)

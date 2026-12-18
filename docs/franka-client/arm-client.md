@@ -113,6 +113,20 @@ The run is recorded by a separate process (it starts in 1–2 s, once every topi
 writing never pause your script: what you `run.log()` is sent to it. `process=False` records in
 your own process instead (and keeps the robot state at `rate_hz`).
 
+These defaults (`rate_hz`, `robot_state`, `robot_state_rate_hz`, `process`) come from the robot config's
+`RecordingConfig`, so a script can set them once, at the top; an argument to `record()` still overrides
+them for one run:
+
+```python
+from arm_client.recording import RecordingConfig
+from arm_client.robot_config import FR3Config
+
+RECORDING = RecordingConfig(rate_hz=200.0, robot_state=True, robot_state_rate_hz=200.0)
+robot = Robot(namespace="fr3", robot_config=FR3Config(recording=RECORDING))
+with robot.record("sweep", metadata={"speed": 0.1}) as run:   # 200 Hz, robot state included
+    ...
+```
+
 ### Teleoperation from the browser
 
 ```python
