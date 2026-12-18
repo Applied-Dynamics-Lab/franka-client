@@ -49,7 +49,10 @@ TIP_IN_FLANGE = DEFAULT_TIP_IN_FLANGE  # hand TCP + 5 cm, as the sim
 CONTROLLER_POINT_IN_FLANGE = None  # the Desk EE until the server's ee_offset is the fingertip
 LIMITS = SafetyLimits(max_force=15.0)  # free space: any contact is unexpected
 TIMING_ABORTS = ("loop", "robot state")  # the study goes on after these (R6 is about them)
-HUNTING_FLIPS_PER_S = 2.0  # friction torque changing sign this often at rest: hunting, stop the study
+# friction torque changing sign this often at rest: hunting, stop the study. One change per 0.3 s rest
+# window is already ~3/s and happens on the step reversals (seen 0.3-2/s at every scale, R3 2026-12-18);
+# hunting is tens per second
+HUNTING_FLIPS_PER_S = 5.0
 SERVER_GONE_S = 1.0  # (s) no robot state for this long after an abort: the server is down, stop
 
 # osc_controller parameters read back into every run's metadata (and any friction.* the server has)

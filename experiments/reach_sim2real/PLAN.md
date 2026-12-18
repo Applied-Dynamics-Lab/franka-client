@@ -130,6 +130,12 @@ models and randomization ranges for training (joint friction, delay, ζ).
   rest ≤ 1.8/s and the same at 0.3 and 0.7 (structural, not gain driven). Left: ~1 mm on z steps, the
   term held at rest (j4 0.44 Nm, j5-j7 ~0.2-0.3 Nm) outside the deadband. Keep 0.7; R3 now ends with
   scale 1.0 (`comp10_*`) to test going further.
+  **Scale 1.0 (2026-12-18, `session_r3_20261218_154852`, with off and 0.7 again):** small steps 0.5/1/2/5
+  mm final error 0.32/0.42/0.49/0.47 mm (0.7: 0.34/0.50/0.70/1.06; off 1.5/1.4/1.5/1.8), along-axis
+  38/50/80/100 % (0.7: 25/44/65/80 %); rise 71 ms (0.7 83, off 131); approaches final error 1.05 mm
+  (0.7 2.6, off 7.1), deadband x 1.55 / y 1.51 / z 0.27 mm (0.7: 2.2/4.0/0.25); term at rest lower
+  (j4 0.2 Nm vs 0.4). No hunting (flips at rest as at 0.7). **Default scale now 1.0** (`friction.yaml`);
+  hunting stop raised to 5 flips/s (the step reversals alone reach ~2/s).
 - Timing fixes from R6 (client side).
 
 ## 5. Decisions (2026-12-16, user)

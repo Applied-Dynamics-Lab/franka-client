@@ -11,4 +11,4 @@
 friction.enabled: false
 friction.coulomb: [1.045, 0.960, 0.939, 1.860, 0.853, 0.771, 0.527]  # (Nm)
 friction.viscous: [1.594, 1.257, 1.803, 0.0, 0.0, 0.0, 0.182]  # (Nm s/rad)
-friction.scale: 0.7  # fraction compensated: below 1 on purpose (overcompensation hunts)
+friction.scale: 1.0  # fraction compensated: 1.0 beat 0.7 with no hunting (R3, session_r3_20261218_154852)
