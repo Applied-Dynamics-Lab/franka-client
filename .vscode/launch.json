@@ -17,20 +17,7 @@
                 "PYDEVD_DISABLE_FILE_VALIDATION": "1"
             },
             "console": "integratedTerminal",
-            "pathMappings": [
-                // {
-                //     "localRoot": "${workspaceFolder}/src",
-                //     "remoteRoot": "/home/athena/csirois/git/adl-ros2/build_humble"
-                // },
-                // {
-                //     "localRoot": "${workspaceFolder}/src",
-                //     "remoteRoot": "/home/athena/csirois/git/adl-ros2/install_humble"
-                // },
-                // {
-                //     "localRoot": "${workspaceFolder}/",
-                //     "remoteRoot": "/home/athena/csirois/git/adl-ros2/"
-                // }
-            ]
+            "pathMappings": []
         },
         {
             "name": "Python Debugger: Remote Attach",

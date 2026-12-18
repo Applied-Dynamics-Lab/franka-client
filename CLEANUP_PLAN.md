@@ -59,8 +59,8 @@ Do both in one go, so links and remotes change once.
       where adl-python already is: the submodule URL in `.gitmodules` does not change.
 - [x] Moved and renamed (2026-12-08): https://github.com/Applied-Dynamics-Lab/franka-client;
       the server too: https://github.com/Applied-Dynamics-Lab/franka-server
-- [ ] Tell the current users (new URL, `git remote set-url`, new docs link)
-- [ ] Give the lab members access in the new org (team access does not move with a transfer).
+- [x] Tell the current users (new URL, `git remote set-url`, new docs link)
+- [x] Give the lab members access in the new org (team access does not move with a transfer).
 - [x] Hard-coded org / repo names updated: README, docs, `zensical.toml`, pixi / pyproject
       project name, CLAUDE.md, `.devcontainer`, `.vscode/tasks.json`, `.github/instructions`, the
       absolute path in `examples/03_figure_eight.py`. Left as is: dated notes (FINDINGS.md,

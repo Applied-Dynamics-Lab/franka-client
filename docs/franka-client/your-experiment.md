@@ -11,7 +11,7 @@ is a working starting point:
 |---|---|
 | `run.py` | Parameters at the top (`NAME`, `CONDITIONS`, speeds, ...), then one recorded run per condition. Each run is summarized when it ends, and a session file lists the runs of the invocation. |
 | `analyze.py` | `summarize(run_dir)`: numbers per run. Run it on a session file to compare the runs. No ROS needed. |
-| `.gitignore` | Keeps `data/` (the recorded runs) out of git. |
+| `.gitignore` | Keeps `data/` out of git (where runs go if `FRANKA_DATA_DIR` is not set). |
 
 ## Start an experiment
 
@@ -37,13 +37,16 @@ others (a fix, a new `Robot` method). A Python package the environment does not 
 The [Franka Client](arm-client.md) page has the full API. What an experiment usually needs:
 
 ```python
+from arm_client.paths import data_dir
 from arm_client.robot import Robot
+
+DATA_DIR = data_dir("my_exp")    # $FRANKA_DATA_DIR/my_exp: your data folder (see Getting Started)
 
 robot = Robot(namespace="fr3")
 robot.wait_until_ready()
 robot.home()
 
-with robot.record("approach_slow", output_dir="data", metadata={"speed_m_s": 0.02}) as run:
+with robot.record("approach_slow", output_dir=DATA_DIR, metadata={"speed_m_s": 0.02}) as run:
     robot.move_to(position=[0.4, 0.0, 0.3], speed=0.02)
     run.log("event", {"label": "contact"})       # your own values, same clock
 
@@ -55,21 +58,23 @@ robot.shutdown()
 - **One run per condition**, each with its own name. A run is never overwritten: a second
   `approach_slow` becomes `approach_slow_2`. The template adds the date and time to every name.
 - **Recorded by default:** `joint_states`, `ee_pose`, `ee_wrench` (external force), `target_pose`;
-  `robot_state=True` adds the full robot state. `run.log(stream, values)` adds your own streams.
+  `robot_state=True` adds the full robot state, at 1 kHz (about 50 MB a minute).
+  `run.log(stream, values)` adds your own streams.
 - **Streams have their own sample times.** Use each stream's `ts` column; do not assume the pose
   and joint samples line up.
 - Use `robot.shutdown()` at the end (the template does it in a `finally`).
 
 ## Analysing the runs
 
-Each run directory has `samples.mcap` (open it in [Foxglove](https://app.foxglove.dev) to look
-at the signals) and `metadata.json` (parameters, notes, git commit). Load a run in Python with
+Each run directory has `samples.mcap` and `metadata.json` (parameters, notes, git commit). To look
+at the signals, replay the runs with the [run viewer](../packages/fr3-viz.md) (`pixi run -e humble viz`)
+or open `samples.mcap` in [Foxglove](https://app.foxglove.dev). Load a run in Python with
 `experiment_logger`:
 
 ```python
 from experiment_logger import load_streams
 
-data = load_streams("data/approach_slow")   # {stream: pandas DataFrame}
+data = load_streams(DATA_DIR / "approach_slow")   # {stream: pandas DataFrame}
 ee = data["ee_pose"]
 ee[["ts", "pose.position.x", "pose.position.z"]].plot(x="ts")
 ```
@@ -84,5 +89,5 @@ pip install "experiment_logger[plot] @ git+https://github.com/Applied-Dynamics-L
 
 | Commit | Do not commit |
 |---|---|
-| `run.py`, `analyze.py`, notebooks, configs | `data/` (runs can be large: keep them on a drive and note where) |
+| `run.py`, `analyze.py`, notebooks, configs | the runs (they are in your data folder, not in the repository) |
 | A README: what the experiment measures, how to run it | Notebook outputs with large figures (clear them) |

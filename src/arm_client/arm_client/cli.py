@@ -12,6 +12,8 @@
 
     fr3 fk 0 -45 0 -135 0 90 45 --deg   end-effector pose at these joints (no robot needed)
     fr3 ik 0.4 0.0 0.3 --rpy 180 0 0    joints that reach this pose (no robot needed)
+    fr3 camera [--source usb|ros]       camera preview: frames, rate, latency (no robot needed)
+    fr3 camera --block                  ... with the block's tags, pose and tilt
 
 Motion commands print the target and wait for Enter; ``--yes`` skips that.
 ``fr3 <command> --help`` lists each command's options.
@@ -190,6 +192,80 @@ def cmd_fk(args, robot=None) -> int:
     return 0
 
 
+def cmd_camera(args, robot=None) -> int:
+    import os
+    import time
+
+    from arm_client.perception import CameraConfig, CameraExtrinsics, make_block_camera, make_camera
+
+    tracker = None
+    try:
+        config = CameraConfig.from_yaml(args.config, source=args.source)
+        if args.block:
+            extrinsics = CameraExtrinsics.from_yaml()
+            if not extrinsics.calibrated:
+                print("fr3 camera: extrinsics NOT calibrated (configs/perception/extrinsics.yaml): "
+                      "block poses are only roughly right", file=sys.stderr)
+            camera = make_block_camera(config, extrinsics=extrinsics, allow_uncalibrated=True)
+            tracker = camera.detector
+        else:
+            camera = make_camera(config)
+            camera.start()
+    except (OSError, ValueError, RuntimeError) as e:
+        print(f"fr3 camera: {e}", file=sys.stderr)
+        return 1
+    show = not args.no_window and bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    if show:
+        import cv2
+    print(f"camera source: {config.source} ({'window, q/Esc to quit' if show else 'no window, Ctrl-C to quit'})")
+    start = last_print = time.monotonic()
+    try:
+        sample = camera.wait_until_ready(timeout=args.timeout)
+        intr = sample.frame.intrinsics
+        print(f"{intr.width}x{intr.height}, fx {intr.fx:.1f} fy {intr.fy:.1f} cx {intr.cx:.1f} cy {intr.cy:.1f}")
+        while args.seconds is None or time.monotonic() - start < args.seconds:
+            now = time.monotonic()
+            if now - last_print >= 1.0:
+                print(camera.stats().summary())
+                if tracker is not None:
+                    print("  " + _block_line(camera.latest().result))
+                last_print = now
+            if show:
+                sample = camera.latest()
+                image = sample.frame.image.copy()
+                if tracker is not None:
+                    from arm_client.perception.draw import draw_block
+
+                    draw_block(image, sample.result, sample.frame.intrinsics, tracker.config.block.half_extents)
+                cv2.putText(image, camera.stats().summary().split(", dropped")[0], (10, 24),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+                cv2.imshow("fr3 camera", image)
+                if cv2.waitKey(15) & 0xFF in (ord("q"), 27):
+                    break
+            else:
+                time.sleep(0.05)
+    except TimeoutError as e:
+        print(f"fr3 camera: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        pass
+    finally:
+        camera.stop()
+        if show:
+            cv2.destroyAllWindows()
+    return 0
+
+
+def _block_line(estimate) -> str:
+    if estimate is None:
+        return "block: -"
+    if not estimate.visible:
+        return f"block: not visible ({estimate.reason})"
+    p = estimate.position
+    return (f"block: pos [{p[0]:.4f} {p[1]:.4f} {p[2]:.4f}] m, tilt {np.degrees(estimate.tilt):.2f} deg, "
+            f"edge_y {estimate.edge_y:.4f} m, tags {list(estimate.tag_ids)}, {estimate.error:.2f} px")
+
+
 def cmd_ik(args, robot=None) -> int:
     from arm_client.planning.kinematics import FR3Kinematics
     from arm_client.robot_config import FR3Config
@@ -209,7 +285,7 @@ def cmd_ik(args, robot=None) -> int:
 # -- parser -----------------------------------------------------------------------------------
 
 # Commands that do not need the robot
-OFFLINE = {"fk", "ik"}
+OFFLINE = {"fk", "ik", "camera"}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -247,9 +323,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("teleop", cmd_teleop, "Drag a gizmo in the browser; the robot follows (fr3_pose_controller)")
     p.add_argument("--rate", type=float, default=30.0, help="target rate [Hz]")
 
-    p = add("record", cmd_record, "Record the robot's state to data/runs/<name>/ until Ctrl-C")
+    p = add("record", cmd_record, "Record the robot's state to $FRANKA_DATA_DIR/runs/<name>/ until Ctrl-C")
     p.add_argument("--name", default=None, help="run name (default: run_<date>_<time>)")
-    p.add_argument("--output-dir", default="data/runs", help="where runs are written")
+    p.add_argument("--output-dir", default=None, help="where runs are written (default: $FRANKA_DATA_DIR/runs, unset: data/runs)")
     p.add_argument("--rate", type=float, default=100.0, help="samples per second per stream")
     p.add_argument("--seconds", type=float, default=None, help="stop after this long (default: Ctrl-C)")
     p.add_argument("--notes", default="", help="free text stored with the run")
@@ -268,6 +344,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--rpy", type=float, nargs=3, metavar=("R", "P", "Y"), help="orientation [deg]; default: home's")
     p.add_argument("--seed", type=float, nargs=7, help="joints to start from (default: home)")
     p.add_argument("--deg", action="store_true", help="--seed and the result in degrees")
+
+    p = add("camera", cmd_camera, "Camera preview: frames, rate and latency (no robot needed)")
+    p.add_argument("--source", choices=["usb", "ros"], default=None, help="frame source (default: the config's)")
+    p.add_argument("--config", default=None, help="camera config (default: configs/perception/camera.yaml)")
+    p.add_argument("--seconds", type=float, default=None, help="stop after this long (default: q / Ctrl-C)")
+    p.add_argument("--timeout", type=float, default=5.0, help="wait this long for the first frame [s]")
+    p.add_argument("--no-window", action="store_true", help="print the stats only (e.g. over ssh)")
+    p.add_argument("--block", action="store_true", help="track the block (configs/perception/block.yaml) and show it")
     return parser
 
 

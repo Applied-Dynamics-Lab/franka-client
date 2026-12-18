@@ -27,8 +27,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from arm_client.paths import data_dir
 
-DEFAULT_RUNS = Path("/home/athena/csirois/data/franka/fr3_haptic")
+# teleop's --save default; without $FRANKA_DATA_DIR, the folder used before it existed
+DEFAULT_RUNS = data_dir("fr3_haptic", fallback=Path("/home/athena/csirois/data/franka/fr3_haptic"))
 FIGS = ("tracking", "timing", "torques", "ee")
 
 # Categorical slots 1-3 (light surface), fixed by entity, never cycled

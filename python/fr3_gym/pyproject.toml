@@ -1,0 +1,14 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fr3_gym"
+version = "0.1.0"
+description = "Gym-style environment of the real Franka FR3 for running sim-trained policies (sim2real)"
+requires-python = ">=3.10"
+# arm_client and franka_msgs come from the colcon overlay (humble env), not from pip
+dependencies = ["numpy", "scipy", "gymnasium>=1.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fr3_gym"]

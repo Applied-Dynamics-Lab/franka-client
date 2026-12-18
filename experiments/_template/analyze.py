@@ -1,7 +1,7 @@
 """Analysis of the template experiment: used by run.py after each run, and on its own.
 
-    pixi run -e humble python experiments/<your_exp>/analyze.py data/session_<...>.json
-    pixi run -e humble python experiments/<your_exp>/analyze.py data/<run_dir> [<run_dir> ...]
+    pixi run -e humble python experiments/<your_exp>/analyze.py $FRANKA_DATA_DIR/<your_exp>/session_<...>.json
+    pixi run -e humble python experiments/<your_exp>/analyze.py $FRANKA_DATA_DIR/<your_exp>/<run_dir> [<run_dir> ...]
 
 In a notebook: `from analyze import load_session, summarize`. Only experiment_logger and
 pandas are needed (no ROS), so it also runs on a laptop with

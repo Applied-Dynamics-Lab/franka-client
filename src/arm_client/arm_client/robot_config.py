@@ -5,6 +5,30 @@ from dataclasses import dataclass, field
 import numpy as np
 
 
+@dataclass
+class RecordingConfig:
+    """What `Robot.record` records by default (its arguments override these).
+
+    Put one in the robot config at the top of a script:
+
+        RECORDING = RecordingConfig(rate_hz=200.0, robot_state=True, robot_state_rate_hz=200.0)
+        robot = Robot(namespace="fr3", robot_config=FR3Config(recording=RECORDING))
+
+    Attributes:
+        rate_hz: samples per second kept per topic; None keeps every message.
+        robot_state: also record the full ``FrankaRobotState`` (``robot_state`` stream).
+        robot_state_rate_hz: its rate; ``"all"`` keeps every message (1 kHz) with the separate
+            recorder and ``rate_hz`` in this process; None keeps every message.
+        process: record in a separate process (decoding and writing never pause the script);
+            False records on the robot's node, in this process.
+    """
+
+    rate_hz: float | None = 100.0
+    robot_state: bool = False
+    robot_state_rate_hz: float | None | str = "all"
+    process: bool = True
+
+
 @dataclass(kw_only=True)
 class RobotConfig:
     """Configuration class for robot parameters.
@@ -29,6 +53,7 @@ class RobotConfig:
         current_joint_topic (str): Topic name for subscribing to current joint states
         publish_frequency (float): Frequency for publishing control commands
         time_to_home (float): Time taken to reach home position
+        recording (RecordingConfig): what `Robot.record` records by default
     """
 
     joint_names: list
@@ -78,6 +103,8 @@ class RobotConfig:
     # Settle time encoded inside each sent joint trajectory message.
     # Robot will hold at start and end by duplicating first/last points.
     trajectory_settle_time: float = 0.5
+
+    recording: RecordingConfig = field(default_factory=RecordingConfig)
 
     def num_joints(self) -> int:
         """Returns the number of joints in the robot."""

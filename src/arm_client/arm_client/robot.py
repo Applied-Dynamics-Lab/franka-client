@@ -17,6 +17,7 @@ from numpy.typing import NDArray
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data, qos_profile_system_default
+from rclpy.serialization import deserialize_message
 from scipy.spatial.transform import Rotation, Slerp
 from sensor_msgs.msg import JointState
 
@@ -27,7 +28,17 @@ from arm_client.planning.ik_pyroki import plan_fr3_joint_trajectory, solve_onlin
 from arm_client.planning.types import CartesianWaypoint, PlannedJointTrajectory
 from arm_client.planning.visualization import visualize_planned_joint_trajectory
 from arm_client.planning.waypoints import generate_linear_waypoints
-from arm_client.robot_config import FR3Config, RobotConfig
+from arm_client.robot_config import FR3Config, RecordingConfig, RobotConfig
+
+
+class _FromConfig:
+    """Default of an argument taken from the robot config (see `Robot.record`)."""
+
+    def __repr__(self) -> str:
+        return "<robot config>"
+
+
+FROM_CONFIG: Any = _FromConfig()
 from arm_client.utils.callback_monitor import CallbackMonitor
 from arm_interfaces.msg import CartesianTrajectory
 
@@ -189,7 +200,12 @@ class Robot:
         self._current_wrench = None  # added current wrench
         self._current_wrench_filtered: dict | None = None
         self._wrench_filter_alpha: float | None = None
-        self._tau_ext_current: np.ndarray | None = None
+        # Latest FrankaRobotState as received (serialized) and its arrival time (time.monotonic()),
+        # decoded only when read (see franka_robot_state): it arrives at 1 kHz and decoding one
+        # takes ~0.4 ms of Python (GIL held, garbage for the collector)
+        self._franka_state_raw: tuple[bytes, float] | None = None
+        self._franka_state_decoded: tuple[bytes, FrankaRobotState] | None = None
+        self._franka_state_lock = threading.Lock()
 
         self._last_pose_update_time: float | None = None
         self._last_joint_update_time: float | None = None
@@ -260,6 +276,7 @@ class Robot:
             self._callback_monitor.monitor(f"{namespace.capitalize()} Robot State", self._callback_robot_state),
             qos_profile_sensor_data,
             callback_group=ReentrantCallbackGroup(),
+            raw=True,  # decoded on read, see franka_robot_state
         )
         # end-effector twist
         self.node.create_subscription(
@@ -528,9 +545,33 @@ class Robot:
         Raises:
             RuntimeError: If FrankaRobotState has not been received yet.
         """
-        if self._tau_ext_current is None:
+        if self._franka_state_raw is None:
             raise RuntimeError("External joint torques not yet received from franka_robot_state_broadcaster.")
-        return self._tau_ext_current.copy()
+        msg, _ = self.franka_robot_state
+        return np.array(msg.tau_ext_hat_filtered.effort[: self.nq], dtype=float)
+
+    @property
+    def franka_robot_state(self) -> tuple[FrankaRobotState, float]:
+        """The latest ``FrankaRobotState`` and when it arrived (``time.monotonic()``).
+
+        One message holds a consistent sample of the arm (joint state, ``O_T_EE``,
+        ``O_F_ext_hat_K``, robot mode, ...) at the broadcaster's rate (only with real hardware).
+        Messages are kept serialized and the latest is decoded here, once (the next read of the
+        same message returns the same object): do not modify it.
+
+        Raises:
+            RuntimeError: If no FrankaRobotState has been received yet.
+        """
+        latest = self._franka_state_raw
+        if latest is None:
+            raise RuntimeError("No FrankaRobotState received yet from franka_robot_state_broadcaster.")
+        raw, received = latest
+        with self._franka_state_lock:
+            decoded = self._franka_state_decoded
+            if decoded is None or decoded[0] is not raw:
+                decoded = (raw, deserialize_message(raw, FrankaRobotState))
+                self._franka_state_decoded = decoded
+        return decoded[1], received
 
     @property
     def tau_target(self) -> NDArray:
@@ -914,11 +955,9 @@ class Robot:
         if self._target_wrench is None:
             self._target_wrench = {"force": [0.0, 0.0, 0.0], "torque": [0.0, 0.0, 0.0]}
 
-    def _callback_robot_state(self, msg: FrankaRobotState) -> None:
-        efforts = msg.tau_ext_hat_filtered.effort
-        n = self.nq
-        if len(efforts) >= n:
-            self._tau_ext_current = np.array(efforts[:n], dtype=float)
+    def _callback_robot_state(self, raw: bytes) -> None:
+        # one assignment: readers always see a message with its own arrival time
+        self._franka_state_raw = (raw, time.monotonic())
 
     def _callback_current_pose(self, msg: PoseStamped):
         """Update the current pose from a ROS message.
@@ -1193,13 +1232,16 @@ class Robot:
     def record(
         self,
         name: str | None = None,
-        output_dir: str = "data/runs",
-        rate_hz: float | None = 100.0,
+        output_dir: str | None = None,
+        rate_hz: float | None = FROM_CONFIG,
         notes: str = "",
         metadata: dict | None = None,
-        robot_state: bool = False,
+        robot_state: bool = FROM_CONFIG,
         topics: Sequence | None = None,
         save: bool = True,
+        process: bool = FROM_CONFIG,
+        robot_state_rate_hz: float | None | str = FROM_CONFIG,
+        extra_topics: Sequence | None = None,
     ):
         """Record the robot's state to an MCAP run, as a context manager.
 
@@ -1212,20 +1254,45 @@ class Robot:
         ``ee_pose`` (measured end-effector pose), ``ee_wrench`` (external wrench, base frame) and
         ``target_pose`` (the pose target this client sends). See `arm_client.recording`.
 
+        ``rate_hz``, ``robot_state``, ``robot_state_rate_hz`` and ``process`` default to the robot
+        config's ``recording`` (`RecordingConfig`: 100 Hz, no robot state, separate process); a
+        value given here overrides it for this run.
+
         Args:
             name: run directory name; default ``run_<date>_<time>``. Never overwrites a run.
-            output_dir: where run directories are written.
+            output_dir: where run directories are written; default ``$FRANKA_DATA_DIR/runs``
+                (`arm_client.paths`; unset: ``data/runs`` in the current folder).
             rate_hz: at most this many samples per second per stream; None keeps all.
             notes: free text stored with the run.
             metadata: more values for ``metadata.json`` (the experiment's parameters).
             robot_state: also record the full ``FrankaRobotState`` (``robot_state``).
             topics: record these `RecordedTopic`s instead of the defaults.
-            save: False keeps the samples in memory only (``run.to_dataframes()``).
+            extra_topics: `RecordedTopic`s recorded on top of the defaults (or of ``topics``).
+            save: False keeps the samples in memory only (``run.to_dataframes()``; in this
+                process).
+            process: record in a separate process (`ProcessRecording`): decoding and writing
+                never pause this one. False: on the robot's node, in this process (`Recording`).
+            robot_state_rate_hz: rate of ``robot_state``; ``"all"`` keeps every message (1 kHz)
+                when recording in a separate process, ``rate_hz`` otherwise; None keeps all.
 
         Returns:
-            A `Recording`; it starts when the ``with`` block is entered (or on ``start()``).
+            A `ProcessRecording` or `Recording`; it starts when the ``with`` block is entered
+            (or on ``start()``).
         """
-        from arm_client.recording import RecordedTopic, Recording
+        from arm_client.recording import ProcessRecording, RecordedTopic, Recording
+
+        defaults = getattr(self.config, "recording", None) or RecordingConfig()
+        if rate_hz is FROM_CONFIG:
+            rate_hz = defaults.rate_hz
+        if robot_state is FROM_CONFIG:
+            robot_state = defaults.robot_state
+        if robot_state_rate_hz is FROM_CONFIG:
+            robot_state_rate_hz = defaults.robot_state_rate_hz
+        if process is FROM_CONFIG:
+            process = defaults.process
+        process = process and save
+        if robot_state_rate_hz == "all":
+            robot_state_rate_hz = None if process else rate_hz
 
         if topics is None:
             topics = [
@@ -1235,7 +1302,10 @@ class Robot:
                 RecordedTopic(self.config.target_pose_topic, PoseStamped, "target_pose"),
             ]
             if robot_state:
-                topics.append(RecordedTopic(self.config.franka_robot_state_topic, FrankaRobotState, "robot_state"))
+                topics.append(
+                    RecordedTopic(self.config.franka_robot_state_topic, FrankaRobotState, "robot_state", rate_hz=robot_state_rate_hz)
+                )
+        topics = list(topics) + list(extra_topics or [])
         context = {
             "joint_names": list(self.config.joint_names),
             "base_frame": self.config.base_frame,
@@ -1247,6 +1317,16 @@ class Robot:
             context["active_controller"] = None
         if self._q_current is not None:
             context["q0"] = self._q_current.tolist()
+        if process:
+            return ProcessRecording(
+                self.node.get_namespace(),
+                topics,
+                name=name,
+                output_dir=output_dir,
+                rate_hz=rate_hz,
+                notes=notes,
+                metadata={"robot": context, **(metadata or {})},
+            )
         return Recording(
             self.node,
             topics,

@@ -7,7 +7,7 @@ import time
 import numpy as np
 import pytest
 import rclpy
-from arm_client.recording import RecordedTopic, Recording, flatten_message, free_run_name
+from arm_client.recording import ProcessRecording, RecordedTopic, Recording, flatten_message, free_run_name
 from experiment_logger import load_streams
 from geometry_msgs.msg import PoseStamped
 from rclpy.executors import SingleThreadedExecutor
@@ -92,8 +92,7 @@ def pose_msg_without_node() -> PoseStamped:
 
 
 def test_a_run_is_written_and_loads_back(node, tmp_path):
-    with Recording(node, TOPICS, name="trial", output_dir=tmp_path, rate_hz=None, notes="unit test",
-                   metadata={"speed": 0.05}) as run:
+    with Recording(node, TOPICS, name="trial", output_dir=tmp_path, rate_hz=None, notes="unit test", metadata={"speed": 0.05}) as run:
         publish(node, run)
         wait_for(lambda: run.counts["joint_states"] == 20 and run.counts["ee_pose"] == 5)
         run.log("event", {"phase": 1, "label": "approach"})
@@ -170,3 +169,119 @@ def test_robot_record_defaults(node, tmp_path):
 
     with_state = robot.record(robot_state=True, save=False)
     assert with_state.topics[-1].stream == "robot_state"
+    assert with_state.metadata["topic_rates_hz"]["robot_state"] == 100.0  # in this process: the run's rate
+
+    # saved runs are recorded by a separate process, which keeps every robot state
+    separate = robot.record("trial", output_dir=tmp_path, robot_state=True)
+    assert isinstance(separate, ProcessRecording)
+    assert separate.metadata["topic_rates_hz"] == {"joint_states": 100.0, "ee_pose": 100.0, "ee_wrench": 100.0, "target_pose": 100.0, "robot_state": None}
+    assert separate.metadata["robot"]["active_controller"] == "fr3_pose_controller"
+
+
+def test_runs_go_to_the_data_folder_by_default(node, tmp_path, monkeypatch):
+    monkeypatch.setenv("FRANKA_DATA_DIR", str(tmp_path))
+    with Recording(node, TOPICS[:1], name="trial") as run:
+        pass
+    assert run.run_dir == tmp_path / "runs" / "trial"
+    assert (run.run_dir / "metadata.json").is_file()
+
+
+def test_a_separate_process_records_the_run(node, tmp_path):
+    topics = [TOPICS[0], RecordedTopic("/test_rec/ee_pose", PoseStamped, "ee_pose", rate_hz=None)]
+    with ProcessRecording("/", topics, name="trial", output_dir=tmp_path, rate_hz=1000.0, notes="unit test", metadata={"speed": 0.05}) as run:
+        assert run.recording and run.run_dir == tmp_path / "trial"
+        run.log("event", {"phase": 1, "label": "approach", "q": np.arange(3.0)})
+        publish(node, run)
+        time.sleep(0.3)  # the last messages reach the process
+        run.log("event", {"phase": 2, "label": "done", "q": np.zeros(3)})
+    assert run.counts == {"joint_states": 20, "ee_pose": 5}
+    assert run.summary() == "joint_states 20, ee_pose 5"
+
+    data = load_streams(run.run_dir)
+    joints, events = data["joint_states"], data["event"]
+    np.testing.assert_allclose(joints["position_3"].to_numpy(), [0.1 * i + 3 for i in range(20)])
+    assert list(events["label"]) == ["approach", "done"]
+    # one clock: the logged samples bracket the recorded messages
+    assert events["ts"].iloc[0] <= joints["ts"].iloc[0] and joints["ts"].iloc[-1] <= events["ts"].iloc[1]
+
+    metadata = json.loads((run.run_dir / "metadata.json").read_text())
+    assert metadata["notes"] == "unit test" and metadata["speed"] == 0.05
+    assert metadata["recorded_by"] == "process" and metadata["name"] == "trial"
+    assert metadata["topic_rates_hz"] == {"joint_states": 1000.0, "ee_pose": None}
+
+
+def test_the_process_writes_the_run_if_the_caller_goes_away(node, tmp_path):
+    run = ProcessRecording("/", TOPICS[:1], name="trial", output_dir=tmp_path)
+    run.start()
+    run.log("event", {"label": "before the crash"})
+    run._conn.close()  # as if this process died
+    assert run._process.wait(timeout=20) == 0
+    assert list(load_streams(tmp_path / "trial")["event"]["label"]) == ["before the crash"]
+
+
+def test_a_failed_process_is_reported(node, tmp_path):
+    run = ProcessRecording("/", TOPICS[:1], output_dir=tmp_path)
+    run.start()
+    run._process.kill()
+    run._process.wait()
+    with pytest.warns(UserWarning, match="no longer recorded"):
+        for _ in range(100):  # the socket buffer takes a few before it fails
+            run.log("event", {"x": np.zeros(20000)})
+    with pytest.raises(RuntimeError, match="recording process failed"):
+        run.stop()
+
+
+def test_the_robot_state_is_decoded_when_read():
+    import threading as _threading
+
+    from arm_client.robot import Robot
+    from arm_client.robot_config import FR3Config
+    from franka_msgs.msg import FrankaRobotState
+    from rclpy.serialization import serialize_message
+
+    robot = Robot.__new__(Robot)
+    robot.config = FR3Config()
+    robot._franka_state_raw = None
+    robot._franka_state_decoded = None
+    robot._franka_state_lock = _threading.Lock()
+    with pytest.raises(RuntimeError, match="No FrankaRobotState"):
+        robot.franka_robot_state
+
+    msg = FrankaRobotState()
+    msg.tau_ext_hat_filtered.effort = [float(k) for k in range(7)]
+    robot._callback_robot_state(serialize_message(msg))
+    first, received = robot.franka_robot_state
+    assert received == pytest.approx(time.monotonic(), abs=1.0)
+    assert robot.franka_robot_state[0] is first  # decoded once per message
+    np.testing.assert_allclose(robot.external_joint_torques, np.arange(7.0))
+
+    msg.tau_ext_hat_filtered.effort = [1.0] * 7
+    robot._callback_robot_state(serialize_message(msg))
+    assert robot.franka_robot_state[0] is not first
+    np.testing.assert_allclose(robot.external_joint_torques, np.ones(7))
+
+
+def test_the_robot_config_sets_what_record_records(node, tmp_path):
+    from unittest.mock import MagicMock
+
+    from arm_client.recording import RecordingConfig
+    from arm_client.robot import Robot
+    from arm_client.robot_config import FR3Config
+
+    robot = Robot.__new__(Robot)
+    robot.node = node
+    robot.config = FR3Config(recording=RecordingConfig(rate_hz=200.0, robot_state=True, robot_state_rate_hz=200.0))
+    robot.controller_switcher_client = MagicMock()
+    robot._q_current = None
+
+    run = robot.record("trial", output_dir=tmp_path)
+    assert isinstance(run, ProcessRecording)
+    assert run.metadata["topic_rates_hz"] == {"joint_states": 200.0, "ee_pose": 200.0, "ee_wrench": 200.0, "target_pose": 200.0, "robot_state": 200.0}
+    # an argument overrides the config for that run
+    override = robot.record("trial", output_dir=tmp_path, rate_hz=50.0, robot_state=False, process=False)
+    assert isinstance(override, Recording) and override.metadata["topic_rates_hz"] == {"joint_states": 50.0, "ee_pose": 50.0, "ee_wrench": 50.0, "target_pose": 50.0}
+    # extra topics come on top of the defaults
+    extra = robot.record("trial", output_dir=tmp_path, extra_topics=[RecordedTopic("/fr3/osc/friction_torque", JointState, "friction_torque")])
+    assert [t.stream for t in extra.topics][-2:] == ["robot_state", "friction_torque"]
+    # the defaults when the config says nothing: 100 Hz, no robot state, separate process
+    assert FR3Config().recording == RecordingConfig(rate_hz=100.0, robot_state=False, robot_state_rate_hz="all", process=True)

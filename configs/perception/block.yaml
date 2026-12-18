@@ -1,0 +1,28 @@
+# The pivot block and its tags (arm_client.perception.block). ASSUMPTIONS, see
+# SIM2REAL_PLAN.md §2 "Camera" > "Assumptions": change them to what is built.
+#
+# Block frame = contact_lab's: centre of the box; at rest x along the depth (10 cm), y along the
+# width (20 cm, push direction: the fingertip pushes the -y face, the pivot edge is the bottom
+# +y edge), z up. The camera looks at the +x face (it stands beyond the block, on the far side
+# from the robot, looking back along -x), so the pivot rotation is in the image plane and the
+# fingertip (on the -y face) does not hide the tags.
+
+tag_family: tag36h11        # any family: tag25h9, tag16h5, aruco_4x4_50, ... (or a cv2.aruco DICT_* name)
+tag_size: 0.030             # black-square edge [m] (the white margin is extra); the +x face is 5 cm tall
+corner_refinement: subpix   # subpix | apriltag | contour | none
+
+block:                      # [m], as PivotConfig: width along y, depth along x, height along z
+  width: 0.20
+  depth: 0.10
+  height: 0.05
+
+# Tag centres in the block frame, on a face. Upright on a side face = the tag's "up" along block +z;
+# on +x, the tag's right is block +y. rotation_deg: printed rotated about the face normal.
+# Two tags 10 cm apart: one PnP over both is much less ambiguous (and gives a better tilt) than one.
+tags:
+  - {id: 0, position: [0.05, -0.05, 0.0], face: "+x"}
+  - {id: 1, position: [0.05, 0.05, 0.0], face: "+x"}
+
+max_reprojection_error: 2.0   # [px RMS]; worse → estimate not visible
+ambiguity_ratio: 0.6          # best/second planar fit error above this → take the one nearest the prior
+prior_timeout: 1.0            # [s] the last orientation is the prior for this long
